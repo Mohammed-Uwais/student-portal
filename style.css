@@ -947,12 +947,12 @@ body.admin-body { display: block; padding: 0; }
 }
 
 @media (max-width: 900px) {
-    .admin-sidebar             { width: 62px; }
-    .sidebar-logo h1,
-    .sidebar-logo p,
-    .admin-nav-item > span:not(.nav-icon) { display: none; }
-    .admin-nav-item            { justify-content: center; padding: 14px; }
-    .admin-content             { margin-left: 62px; padding: 20px; }
+    .admin-sidebar:not(.mobile-open)             { width: 62px; }
+    .admin-sidebar:not(.mobile-open) .sidebar-logo h1,
+    .admin-sidebar:not(.mobile-open) .sidebar-logo p,
+    .admin-sidebar:not(.mobile-open) .admin-nav-item > span:not(.nav-icon) { display: none; }
+    .admin-sidebar:not(.mobile-open) .admin-nav-item { justify-content: center; padding: 14px; }
+    .admin-content                               { margin-left: 62px; padding: 20px; }
 }
 
 /* ─── 29. Data Quality Audit Alerts Component ──────────────── */
@@ -1277,23 +1277,26 @@ body.admin-body { display: block; padding: 0; }
 /* ─── 32. Progressive Dynamic Matrix Marks Table ────────────── */
 .matrix-table-wrapper {
     width:         100%;
+    max-width:     100%;
     overflow-x:    auto;
+    -webkit-overflow-scrolling: touch;
     border-radius: var(--radius-md);
     border:        1px solid var(--glass-border);
-    background:    rgba(0, 0, 0, 0.25);
+    background:    #0b1120;
     margin-top:    12px;
 }
 
 .matrix-table {
     width:           100%;
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing:  0;
     text-align:      left;
     font-size:       14px;
 }
 
 .matrix-table th {
     padding:       12px 16px;
-    background:    rgba(255, 255, 255, 0.04);
+    background:    #141c2f;
     border-bottom: 1px solid var(--glass-border);
     font-weight:   600;
     color:         var(--text-secondary);
@@ -1302,19 +1305,45 @@ body.admin-body { display: block; padding: 0; }
 
 .matrix-table td {
     padding:       12px 16px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    background:    #0c1222;
     color:         var(--text-primary);
 }
 
 .matrix-table tr:last-child td { border-bottom: none; }
-.matrix-table tr:hover td      { background: rgba(255, 255, 255, 0.03); }
+.matrix-table tr:hover td      { background: #131b2e; }
 
-.matrix-table .subj-col { width: 30%; min-width: 140px; }
-.matrix-table .score-col { text-align: center; }
+/* Sticky Subject Column — stays pinned while scrolling scores horizontally */
+.matrix-table .subj-col,
+.matrix-table .subj-name {
+    position:     sticky;
+    left:         0;
+    text-align:   left;
+    min-width:    120px;
+    max-width:    220px;
+    border-right: 1px solid rgba(0, 242, 255, 0.16);
+    box-shadow:   4px 0 12px rgba(0, 0, 0, 0.35);
+}
 
-.matrix-table .subj-name { font-size: 14px; color: var(--text-primary); }
-.matrix-table .score-val { text-align: center; font-weight: 700; font-size: 15px; color: var(--success); }
-.matrix-table .score-empty { text-align: center; color: var(--text-muted); font-size: 15px; }
+.matrix-table th.subj-col {
+    z-index:    3;
+    background: #141c2f;
+}
+
+.matrix-table td.subj-name {
+    z-index:    2;
+    background: #0c1222;
+    font-size:  14px;
+    color:      var(--text-primary);
+}
+
+.matrix-table tr:hover td.subj-name {
+    background: #131b2e;
+}
+
+.matrix-table .score-col   { text-align: center; min-width: 84px; }
+.matrix-table .score-val   { text-align: center; font-weight: 700; font-size: 15px; color: var(--success); min-width: 84px; white-space: nowrap; }
+.matrix-table .score-empty { text-align: center; color: var(--text-muted); font-size: 15px; min-width: 84px; white-space: nowrap; }
 
 /* Test Type Badges */
 .test-badge {
@@ -1331,8 +1360,10 @@ body.admin-body { display: block; padding: 0; }
 .phase-as2 { background: rgba(175, 82, 222, 0.15); color: #af52de; border: 1px solid rgba(175, 82, 222, 0.35); }
 .phase-total { background: rgba(100, 255, 218, 0.2); color: var(--success); border: 1px solid rgba(100, 255, 218, 0.4); }
 
-/* Fail Score Highlight (Red Font) */
+/* Fail Score Highlight (Red Font: CT1/CT2 < 15 i.e. <= 14, CAT1/CAT2 < 30 i.e. <= 29) */
+.score-fail,
 .matrix-table .score-fail,
+.inspector-table .score-display-val.score-fail,
 .score-display-val.score-fail,
 .score-cell.score-fail {
     color: var(--danger) !important;
@@ -1345,12 +1376,12 @@ body.admin-body { display: block; padding: 0; }
 /* ── Mobile Sidebar Toggle Button ── */
 .mobile-nav-toggle {
     display: none;
-    background: var(--bg-card);
+    background: rgba(15, 23, 42, 0.9);
     color: var(--accent-hover);
     border: 1px solid var(--glass-border);
-    padding: 10px 16px;
-    border-radius: 8px;
-    font-size: 16px;
+    padding: 12px 16px;
+    border-radius: 10px;
+    font-size: 15px;
     font-weight: 600;
     cursor: pointer;
     margin-bottom: 16px;
@@ -1360,33 +1391,123 @@ body.admin-body { display: block; padding: 0; }
 
 /* ── Tablet & Small Screens (<= 1024px) ── */
 @media (max-width: 1024px) {
-    .admin-layout {
-        grid-template-columns: 220px 1fr;
+    .admin-content {
+        padding: 28px 24px;
     }
-    
-    .sidebar {
-        padding: 20px 14px;
-    }
-    
-    .main-content {
-        padding: 24px 20px;
-    }
-    
+
     .form-grid {
         grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     }
-    
+
     .side-drawer {
-        width: 480px;
+        width: min(480px, 100vw);
     }
 }
 
 /* ── Mobile Screens (<= 768px) ── */
 @media (max-width: 768px) {
     body {
-        padding: 12px;
+        padding: 0;
     }
 
+    /* Student Portal & Dashboard mobile spacing */
+    .dashboard-wrapper {
+        padding: 14px 12px 28px;
+    }
+
+    .dash-header {
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        padding: 14px 14px;
+        margin-bottom: 18px;
+        gap: 10px;
+    }
+
+    .dash-header h2 {
+        font-size: 16px;
+    }
+
+    .time-display {
+        font-size: 13px;
+    }
+
+    .tab-nav {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .tab-btn {
+        flex: 1;
+        padding: 9px 12px;
+        font-size: 13px;
+    }
+
+    .profile-card {
+        padding: 22px 16px;
+        align-items: center;
+        text-align: center;
+    }
+
+    .avatar-wrapper {
+        width: 150px;
+        height: 150px;
+        margin-bottom: 14px;
+    }
+
+    .profile-name {
+        font-size: 20px;
+    }
+
+    .stats-grid {
+        gap: 12px;
+    }
+
+    .stat-box {
+        padding: 14px 10px;
+    }
+
+    .stat-label {
+        font-size: 11px;
+        letter-spacing: 0.6px;
+    }
+
+    .stat-value {
+        font-size: 22px;
+        word-break: break-word;
+    }
+
+    .details-card {
+        padding: 18px 14px;
+    }
+
+    .section-title {
+        font-size: 17px;
+        margin-bottom: 16px;
+        padding-bottom: 12px;
+    }
+
+    .info-list {
+        gap: 10px;
+    }
+
+    .info-item {
+        padding: 11px 12px;
+        gap: 4px;
+    }
+
+    .info-label {
+        font-size: 13px;
+    }
+
+    .info-value {
+        font-size: 14px;
+        padding-left: 0;
+        text-align: left;
+        word-break: break-word;
+    }
+
+    /* Admin Portal mobile layout */
     .mobile-nav-toggle {
         display: flex;
         align-items: center;
@@ -1394,24 +1515,45 @@ body.admin-body { display: block; padding: 0; }
     }
 
     .admin-layout {
-        grid-template-columns: 1fr;
-        gap: 16px;
+        display: block;
     }
 
-    .sidebar {
-        display: none; /* Toggled via JS / mobile nav class */
+    .admin-sidebar {
+        display: none;
         position: relative;
+        width: 100% !important;
+        min-height: auto;
+        height: auto;
+        border-right: none;
+        border-bottom: 1px solid var(--glass-border);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+
+    .admin-sidebar.mobile-open {
+        display: flex !important;
+    }
+
+    .admin-sidebar.mobile-open .sidebar-logo h1,
+    .admin-sidebar.mobile-open .sidebar-logo p,
+    .admin-sidebar.mobile-open .admin-nav-item > span:not(.nav-icon) {
+        display: inline;
+    }
+
+    .admin-sidebar.mobile-open .admin-nav-item {
+        justify-content: flex-start;
+        padding: 12px 16px;
+    }
+
+    .admin-content {
+        margin-left: 0 !important;
+        padding: 14px 12px 28px;
         width: 100%;
-        margin-bottom: 12px;
-        box-shadow: 0 10px 30px rgba(0,0,0,0.5);
     }
 
-    .sidebar.mobile-open {
-        display: block !important;
-    }
-
-    .main-content {
-        padding: 16px 12px;
+    .admin-card,
+    .danger-zone-card {
+        padding: 18px 14px;
+        margin-bottom: 16px;
     }
 
     .form-grid {
@@ -1423,65 +1565,140 @@ body.admin-body { display: block; padding: 0; }
         align-items: stretch;
     }
 
-    .search-bar input, 
+    .search-bar input,
     .search-bar button {
         width: 100% !important;
     }
 
-    .inner-nav-tabs {
+    .inner-tabs {
+        flex-wrap: nowrap;
         overflow-x: auto;
-        white-space: nowrap;
-        padding-bottom: 8px;
         -webkit-overflow-scrolling: touch;
+        padding-bottom: 2px;
     }
 
-    .inner-nav-tab {
+    .inner-tab-btn {
+        white-space: nowrap;
+        flex-shrink: 0;
+        padding: 9px 14px;
         font-size: 13px;
-        padding: 8px 12px;
     }
 
-    .login-container {
-        padding: 28px 20px;
+    .phase-select-inline {
         max-width: 100%;
     }
 
-    .side-drawer {
-        width: 100% !important;
-        right: -100%;
+    .login-container {
+        margin: 8vh auto;
+        padding: 28px 20px;
+        width: calc(100% - 24px);
+        max-width: 420px;
     }
-    
+
+    /* Inspector drawer opens cleanly full-width on phones */
+    .side-drawer {
+        width: 100vw !important;
+        max-width: 100vw;
+        right: -100vw;
+    }
+
     .side-drawer.open {
-        transform: translateX(-100%);
+        right: 0 !important;
+        transform: none !important;
+    }
+
+    .drawer-header {
+        padding: 16px 18px;
+    }
+
+    .drawer-body {
+        padding: 16px 14px;
+    }
+
+    .drawer-student-summary {
+        flex-direction: column !important;
+        align-items: center !important;
+        text-align: center !important;
+        padding: 14px;
+    }
+
+    .drawer-student-summary p {
+        text-align: left;
+        word-break: break-word;
     }
 
     /* Scrollable tables on touch screens */
-    .admin-table-wrapper, 
+    .admin-table-wrapper,
     .table-responsive {
         overflow-x: auto !important;
         -webkit-overflow-scrolling: touch;
         margin-bottom: 16px;
     }
 
-    .admin-table th, 
+    .admin-table th,
     .admin-table td {
         padding: 10px 12px;
         font-size: 13px;
         white-space: nowrap;
     }
 
-    .matrix-table th, 
+    .matrix-table th,
     .matrix-table td {
         padding: 10px 12px;
         font-size: 13px;
         white-space: nowrap;
     }
 
-    /* Profile cards responsiveness */
-    .drawer-student-summary, 
-    .glass-panel {
-        flex-direction: column !important;
-        align-items: center !important;
-        text-align: center !important;
+    .matrix-table .subj-col,
+    .matrix-table .subj-name {
+        min-width: 88px;
+        max-width: 130px;
+        padding: 10px 10px;
+        white-space: normal;
+        word-break: break-word;
+    }
+
+    .matrix-table .score-col,
+    .matrix-table .score-val,
+    .matrix-table .score-empty {
+        min-width: 72px;
+    }
+
+    .csv-review-item {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 10px;
+    }
+
+    .csv-review-footer {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+    }
+
+    .audit-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 10px;
+    }
+
+    .audit-item {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+    }
+
+    .toast-container {
+        width: calc(100% - 24px);
+        bottom: 16px;
+    }
+
+    .toast {
+        min-width: 0;
+        width: 100%;
+        max-width: 100%;
+        padding: 12px 16px;
+        font-size: 13px;
     }
 
     .floating-admin-fab {
@@ -1495,11 +1712,31 @@ body.admin-body { display: block; padding: 0; }
 /* ── Extra Small Screens (<= 480px) ── */
 @media (max-width: 480px) {
     .admin-card-title {
-        font-size: 16px;
+        font-size: 15px;
     }
-    
+
     .admin-page-title {
         font-size: 20px;
+    }
+
+    .avatar-wrapper {
+        width: 128px;
+        height: 128px;
+    }
+
+    .stat-value {
+        font-size: 20px;
+    }
+
+    .segmented-pill-container {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .segmented-pill-btn {
+        flex: 1;
+        padding: 7px 10px;
+        font-size: 12px;
     }
 
     .btn {

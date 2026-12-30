@@ -301,10 +301,10 @@ export function renderProgressiveMarksTable(container, marksMap) {
                                     const phaseScores = marksMap[testKey] || {};
                                     const score = phaseScores[subj];
                                     if (score !== undefined && score !== null && score !== '') {
-                                        const pLower = String(testKey).toLowerCase();
+                                        const pLower = String(testKey).trim().toLowerCase().replace(/[\s_-]+/g, '');
                                         const num = parseFloat(score);
-                                        const isFail = ((pLower === 'ct1' || pLower === 'ct2') && num < 15) ||
-                                                       ((pLower === 'cat1' || pLower === 'cat2') && num < 30);
+                                        const isFail = ((pLower === 'ct1' || pLower === 'ct2') && !isNaN(num) && num < 15) ||
+                                                       ((pLower === 'cat1' || pLower === 'cat2') && !isNaN(num) && num < 30);
                                         const failClass = isFail ? 'score-fail' : '';
                                         return `<td class="score-val ${failClass}">${score}</td>`;
                                     } else {

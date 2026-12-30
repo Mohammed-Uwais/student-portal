@@ -688,7 +688,7 @@
          * Pure DOM class manipulation. Zero network requests.
          * ═══════════════════════════════════════════════════════════ */
         window.toggleMobileSidebar = () => {
-            const sidebar = document.querySelector('.sidebar');
+            const sidebar = document.querySelector('.admin-sidebar');
             if (sidebar) sidebar.classList.toggle('mobile-open');
         };
 
@@ -698,7 +698,7 @@
             document.getElementById(`view-${viewName}`)?.classList.add('active');
             document.querySelector(`[data-view="${viewName}"]`)?.classList.add('active');
             // Auto close mobile sidebar when navigating on small screens
-            document.querySelector('.sidebar')?.classList.remove('mobile-open');
+            document.querySelector('.admin-sidebar')?.classList.remove('mobile-open');
             if (viewName === 'danger' && typeof window.onPurgeDeptChange === 'function') {
                 window.onPurgeDeptChange(true);
             }
@@ -1744,11 +1744,11 @@
         };
 
         function isFailedScore(phase, score) {
-            if (score === undefined || score === null || score === '' || isNaN(score)) return false;
-            const p = String(phase).toLowerCase();
+            if (score === undefined || score === null || String(score).trim() === '' || isNaN(Number(score))) return false;
+            const p = String(phase).trim().toLowerCase().replace(/[\s_-]+/g, '');
             const num = parseFloat(score);
-            if (p === 'ct1' || p === 'ct2') return num < 15;
-            if (p === 'cat1' || p === 'cat2') return num < 30;
+            if (p === 'ct1' || p === 'ct2') return num < 15;   // <= 14 (and < 15 decimals)
+            if (p === 'cat1' || p === 'cat2') return num < 30; // <= 29 (and < 30 decimals)
             return false;
         }
 
@@ -1978,10 +1978,11 @@
 
                 showToast(`✅ ${subject} ${phase.toUpperCase()} updated → ${newVal}`, 'success');
 
-                // Re-render the cell in display mode with the new value
+                // Re-render the cell in display mode with fail-score color highlighting preserved
+                const failClass = isFailedScore(phase, newVal) ? 'score-fail' : '';
                 const cell = document.getElementById(`cell-${safeKey(phase, subject)}`);
                 cell.innerHTML = `
-                <span class="score-display-val">${newVal}</span>
+                <span class="score-display-val ${failClass}">${newVal}</span>
                 <button class="edit-score-btn" title="Edit"
                     onclick="editScore('${phase}','${subject}','${newVal}','${rollNo}')">✏</button>
             `;
@@ -1992,9 +1993,10 @@
         };
 
         window.cancelEdit = (phase, subject, originalVal, rollNo) => {
+            const failClass = isFailedScore(phase, originalVal) ? 'score-fail' : '';
             const cell = document.getElementById(`cell-${safeKey(phase, subject)}`);
             cell.innerHTML = `
-            <span class="score-display-val">${originalVal}</span>
+            <span class="score-display-val ${failClass}">${originalVal}</span>
             <button class="edit-score-btn" title="Edit"
                 onclick="editScore('${phase}','${subject}','${originalVal}','${rollNo}')">✏</button>
         `;
