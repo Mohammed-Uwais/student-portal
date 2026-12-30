@@ -1,87 +1,144 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Student Portal - Secure Login</title>
+    <meta name="description"
+        content="Student Information System — Secure student login portal for AI & Data Science department.">
+    <title>Student Portal — Secure Login</title>
     <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
-    <div class="login-container">
+
+    <!-- ── Login Card ── -->
+    <div class="login-container glass-panel">
         <div class="login-header">
-            <h2>Student Portal</h2>
-            <p>Enter your Roll Number and DOB to access records</p>
+            <h1>🎓 Student Portal</h1>
+            <p>Enter your Roll Number and Date of Birth to access your academic records.</p>
         </div>
-        
-        <form id="studentLoginForm">
+
+        <form id="studentLoginForm" novalidate>
             <div class="input-group">
                 <label for="loginRollNo">Roll Number</label>
-                <input type="text" id="loginRollNo" placeholder="e.g., 24AD010" required autocomplete="off">
+                <input type="text" id="loginRollNo" placeholder="e.g., 24AD010" required autocomplete="off"
+                    spellcheck="false">
             </div>
-            
+
             <div class="input-group">
                 <label for="loginDob">Date of Birth</label>
                 <input type="date" id="loginDob" required>
             </div>
-            
-            <button type="submit" class="btn">Verify & Enter</button>
+
+            <button type="submit" class="btn" id="loginSubmitBtn">Verify &amp; Enter</button>
         </form>
-        
-        <p id="loginError" class="error-msg"></p>
+
+        <p id="loginError" class="error-msg" role="alert" aria-live="assertive"></p>
     </div>
 
-    <!-- Live Cloud Firebase Connection Engine -->
-<script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js";
-    import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
+    <!-- ── Fixed Floating Admin Access Button (bottom-right) ── -->
+    <a href="admin.html" class="floating-admin-fab" id="adminFab" title="Administrator Access Panel">
+        <span>⚙</span>
+        <span>Admin</span>
+    </a>
 
-    const firebaseConfig = {
-        apiKey: "AIzaSyB_tyQr722blDSsbcHYZrlIgB-kXfb309M",
-        authDomain: "student-portal-406ac.firebaseapp.com",
-        projectId: "student-portal-406ac",
-        storageBucket: "student-portal-406ac.firebasestorage.app",
-        messagingSenderId: "9138034883",
-        appId: "1:9138034883:web:87ddbe10ba4cb4c730ea76",
-        measurementId: "G-5GZW2T36P4"
-    };
+    <!-- ── Toast Container ── -->
+    <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-    const app = initializeApp(firebaseConfig);
-    const db = getFirestore(app);
+    <!-- ── Firebase Module: Student Authentication Engine ── -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js";
+        import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
+        import { firebaseConfig } from "./firebase-config.js";
 
-    document.getElementById('studentLoginForm').addEventListener('submit', async function(e) {
-        e.preventDefault();
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
 
-        const errorElement = document.getElementById('loginError');
-        errorElement.innerText = "";
+        /* ─────────────────────────────────────────────────────────
+         * DOM References
+         * ───────────────────────────────────────────────────────── */
+        const form = document.getElementById('studentLoginForm');
+        const submitBtn = document.getElementById('loginSubmitBtn');
+        const errorEl = document.getElementById('loginError');
 
-        const inputRollNo = document.getElementById('loginRollNo').value.trim().toUpperCase();
-        const inputDob = document.getElementById('loginDob').value;
+        /* ─────────────────────────────────────────────────────────
+         * Student Login Handler
+         * Verifies Roll No against Firestore, then validates DOB.
+         * On success: persists session identifiers and redirects.
+         * ───────────────────────────────────────────────────────── */
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
 
-        try {
-            const docRef = doc(db, "students", inputRollNo);
-            const docSnap = await getDoc(docRef);
+            // Clear previous errors
+            errorEl.innerText = '';
+            submitBtn.textContent = 'Verifying…';
+            submitBtn.disabled = true;
 
-            if (!docSnap.exists()) {
-                errorElement.innerText = "Roll Number not found";
+            const rollNo = document.getElementById('loginRollNo').value.trim().toUpperCase();
+            const dob = document.getElementById('loginDob').value;
+
+            if (!rollNo) {
+                errorEl.innerText = '⚠ Please enter your Roll Number.';
+                resetButton();
                 return;
             }
 
-            const studentData = docSnap.data();
+            try {
+                const docRef = doc(db, 'students', rollNo);
+                const docSnap = await getDoc(docRef);
 
-            if (studentData.dob === inputDob) {
-                sessionStorage.setItem('isLoggedIn', 'true');
-                sessionStorage.setItem('activeRollNo', inputRollNo);
+                if (!docSnap.exists()) {
+                    errorEl.innerText = '⚠ Roll Number not found. Please check and try again.';
+                    return;
+                }
 
-                window.location.href = 'student-dashboard.html';
-            } else {
-                errorElement.innerText = "Incorrect Date of Birth";
+                const student = docSnap.data();
+
+                /* ─────────────────────────────────────────────────────────
+                 * Date Normalization Engine
+                 * Converts YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY into canonical YYYY-MM-DD
+                 * ───────────────────────────────────────────────────────── */
+                function normalizeDate(str) {
+                    if (!str) return '';
+                    const clean = String(str).trim();
+                    let m = clean.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+                    if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+                    m = clean.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+                    if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+                    const parsed = new Date(clean);
+                    if (!isNaN(parsed.getTime())) {
+                        return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+                    }
+                    return clean;
+                }
+
+                const dbDob = normalizeDate(student.dob);
+                const inputDob = normalizeDate(dob);
+
+                if (dbDob && dbDob === inputDob) {
+                    // ── Authentication success: persist session tokens ──
+                    sessionStorage.setItem('isLoggedIn', 'true');
+                    sessionStorage.setItem('activeRollNo', rollNo);
+                    // Redirect to the student SPA dashboard
+                    window.location.href = 'student-dashboard.html';
+                } else {
+                    errorEl.innerText = '⚠ Incorrect Date of Birth. Please try again.';
+                }
+
+            } catch (err) {
+                console.error('[Auth] Login error:', err);
+                errorEl.innerText = 'Connection error: ' + err.message;
+            } finally {
+                resetButton();
             }
+        });
 
-        } catch (err) {
-            console.error(err);
-            errorElement.innerText = "Error: " + err.message;
+        function resetButton() {
+            submitBtn.textContent = 'Verify & Enter';
+            submitBtn.disabled = false;
         }
-    });
     </script>
 </body>
+
 </html>

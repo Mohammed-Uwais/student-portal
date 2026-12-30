@@ -1,260 +1,3106 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
-    <title>Admin Panel | Student System</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Command Center | Student System</title>
     <link rel="stylesheet" href="style.css">
-    <style>
-        .admin-section { display: none; }
-        .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
-        table { width: 100%; border-collapse: collapse; margin-top: 20px; color: white; }
-        th, td { padding: 12px; border-bottom: 1px solid var(--glass-border); text-align: left; }
-    </style>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
-<body>
-    <div class="dashboard-wrapper">
-        <div id="loginGate" class="glass-panel login-container">
-            <h2>ADMIN ACCESS</h2>
-            <div class="input-group"><input type="text" id="adminUser" placeholder="Admin No"></div>
-            <div class="input-group"><input type="password" id="adminPass" placeholder="Password"></div>
-            <button class="btn" onclick="verifyAdmin()">VERIFY ACCESS</button>
-        </div>
 
-        <div id="adminPanel" class="admin-section glass-panel">
-            <header class="dash-header">
-                <div class="header-top">
-                    <h2>CONTROL CENTER</h2>
-                    <button class="btn-logout-small" onclick="logout()">LOGOUT</button>
-                </div>
+<body class="admin-body">
 
-                <div class="button-stack">
-                    <button id="logoutBtn" class="btn-logout" onclick="showAction('create')">CREATE</button>
-                    <button id="logoutBtn" class="btn-logout" onclick="showAction('read')">READ</button>
-                    <button id="logoutBtn" class="btn-logout" onclick="showAction('update')">UPDATE</button>
-                    <button id="logoutBtn" class="btn-logout" onclick="showAction('delete')">DELETE</button>
-                </div>
-            </header>
-            <div id="actionArea"></div>
+    <!-- ══════════════════════════════════════════════════════════════
+     AUTH GATE — Visible on load; hidden after authentication
+══════════════════════════════════════════════════════════════ -->
+    <div id="loginGate"
+        style="display:flex;align-items:center;justify-content:center;min-height:100vh;background:var(--bg-gradient);background-attachment:fixed;">
+        <div class="glass-panel login-container">
+            <div class="login-header">
+                <h1 style="font-size:22px;">⚙ Admin Command Center</h1>
+                <p>Authenticate with your admin credentials to access the control panel.</p>
+            </div>
+            <div class="input-group">
+                <label for="adminUser">Admin Email</label>
+                <input type="email" id="adminUser" placeholder="admin@college.edu" autocomplete="email">
+            </div>
+            <div class="input-group">
+                <label for="adminPass">Password</label>
+                <input type="password" id="adminPass" placeholder="••••••••" autocomplete="current-password">
+            </div>
+            <button class="btn" id="adminLoginBtn">VERIFY ACCESS</button>
         </div>
     </div>
 
+    <!-- ══════════════════════════════════════════════════════════════
+     ADMIN APPLICATION SHELL — Hidden until authenticated
+══════════════════════════════════════════════════════════════ -->
+    <div id="adminApp" class="admin-layout" style="display:none;">
+
+        <!-- ── Left Sidebar Navigation ───────────────────────────── -->
+        <aside class="admin-sidebar">
+            <div class="sidebar-logo">
+                <h1>CONTROL CENTER</h1>
+                <p id="adminEmailDisplay">Admin</p>
+            </div>
+
+            <nav class="sidebar-nav" aria-label="Admin navigation">
+                <button class="admin-nav-item active" data-view="students" onclick="showView('students')">
+                    <span class="nav-icon">👥</span><span>Students</span>
+                </button>
+                <button class="admin-nav-item" data-view="marks" onclick="showView('marks')">
+                    <span class="nav-icon">📊</span><span>Marks</span>
+                </button>
+                <button class="admin-nav-item nav-danger" data-view="danger" onclick="showView('danger')">
+                    <span class="nav-icon">🗑</span><span>Danger Zone</span>
+                </button>
+            </nav>
+
+            <div class="sidebar-footer">
+                <button class="btn-logout" onclick="adminLogout()" style="width:100%;">Logout</button>
+            </div>
+        </aside>
+
+        <!-- ── Main Content ───────────────────────────────────────── -->
+        <main class="admin-content">
+
+            <!-- Mobile Navigation Drawer Toggle -->
+            <button class="mobile-nav-toggle" onclick="toggleMobileSidebar()">
+                <span>☰ Navigation Menu</span>
+                <span>⚙</span>
+            </button>
+
+            <!-- ══════════════════════════════════════════════════════
+             DATA QUALITY & MISSING ATTRIBUTE AUDIT NOTIFICATIONS
+             Displays persistent missing field alerts until administrator accepts & dismisses.
+        ══════════════════════════════════════════════════════ -->
+            <div id="auditAlertContainer" class="audit-container" style="display:none;">
+                <div class="audit-card">
+                    <div class="audit-header">
+                        <div class="audit-title-group">
+                            <span class="audit-icon">⚠️</span>
+                            <span class="audit-title">Data Quality &amp; Missing Field Audit</span>
+                            <span class="audit-count-badge" id="auditBadgeCount">0 Alerts</span>
+                        </div>
+                        <div class="audit-actions">
+                            <button class="btn-ack-all" onclick="dismissAllAuditAlerts()">✓ Accept &amp; Dismiss
+                                All</button>
+                        </div>
+                    </div>
+                    <div class="audit-list" id="auditAlertList"></div>
+                </div>
+            </div>
+
+            <!-- ══════════════════════════════════════════════════════
+             VIEW: STUDENTS
+             Tabs: CSV Full Import | CSV Partial Merge | Manual CRUD | View All
+        ══════════════════════════════════════════════════════ -->
+            <div id="view-students" class="admin-view active">
+                <h2 class="admin-page-title">Student Management</h2>
+
+
+                <div class="inner-tabs">
+                    <button class="inner-tab-btn active" onclick="switchInnerTab(this,'students','csv-overwrite')">⬆ CSV
+                        Full Import</button>
+                    <button class="inner-tab-btn" onclick="switchInnerTab(this,'students','csv-merge')">🔀 CSV Partial
+                        Merge</button>
+                    <button class="inner-tab-btn" onclick="switchInnerTab(this,'students','manual')">✏ Manual
+                        CRUD</button>
+                    <button class="inner-tab-btn" onclick="switchInnerTab(this,'students','read-all')">📋 View
+                        All</button>
+                </div>
+
+                <!-- ─ CSV Full Overwrite ─────────────────────────── -->
+                <div id="students-csv-overwrite" class="inner-tab-content active">
+                    <div class="admin-card">
+                        <div class="admin-card-title">⬆ Full Overwrite Import</div>
+
+                        <div class="csv-schema-hint">
+                            <code>Required columns: accommodation, address, attendance, batch, cgpa, dob, fullName, parentName, parentNumber, phoneNumber, photoUrl, regNo, rollNo</code>
+                        </div>
+                        <div class="csv-drop-zone" id="overwriteDropZone">
+                            <input type="file" accept=".csv" id="overwriteFileInput"
+                                onchange="handleFileSelect('overwrite',this)">
+                            <div class="csv-drop-icon">📂</div>
+                            <div class="csv-drop-label">Drop CSV here or click to browse</div>
+                            <div class="csv-drop-hint">.csv files only</div>
+                            <div class="csv-file-name" id="overwriteFileName"></div>
+                        </div>
+                        <button class="btn btn-sm" id="overwriteImportBtn" onclick="runFullOverwriteImport()" disabled>
+                            🔍 Review & Audit CSV Import
+                        </button>
+
+                        <!-- ─ Pre-Ingestion Audit & Review Panel ───────────────── -->
+                        <div class="csv-review-panel" id="overwriteReviewContainer">
+                            <div class="csv-review-header">
+                                <div class="csv-review-title">
+                                    <span>📋 Dataset Pre-Ingestion Audit</span>
+                                    <span class="csv-review-stats-badge" id="reviewStatsBadge">0 Records</span>
+                                </div>
+                                <div class="csv-review-actions">
+                                    <button class="btn-review-act btn-review-act-accept-all"
+                                        onclick="reviewSetAll(true)">✓ Accept All</button>
+                                    <button class="btn-review-act btn-review-act-reject-all"
+                                        onclick="reviewSetAll(false)">✕ Reject All Missing</button>
+                                </div>
+                            </div>
+                            <div class="csv-review-list" id="reviewList"></div>
+                            <div class="csv-review-footer">
+                                <span style="font-size:13px;color:var(--text-secondary);"
+                                    id="reviewFooterCount">Accepted: 0 | Rejected: 0</span>
+                                <button class="btn btn-sm btn-success" id="confirmImportBtn"
+                                    onclick="executeAcceptedFullImport()">
+                                    🚀 Confirm &amp; Import Accepted Records
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="import-result-summary" id="overwriteResult"></div>
+                    </div>
+                </div>
+
+                <!-- ─ CSV Partial Merge ──────────────────────────── -->
+                <div id="students-csv-merge" class="inner-tab-content">
+                    <div class="admin-card">
+                        <div class="admin-card-title">🔀 Partial Merge Import</div>
+
+                        <div class="csv-schema-hint">
+                            <code>Required: regNo — Optional patches: fullName, cgpa, attendance, accommodation, address, parentName, parentNumber, phoneNumber, photoUrl, dob</code>
+                        </div>
+                        <div class="csv-drop-zone" id="mergeDropZone">
+                            <input type="file" accept=".csv" id="mergeFileInput"
+                                onchange="handleFileSelect('merge',this)">
+                            <div class="csv-drop-icon">📂</div>
+                            <div class="csv-drop-label">Drop CSV here or click to browse</div>
+                            <div class="csv-drop-hint">.csv files only</div>
+                            <div class="csv-file-name" id="mergeFileName"></div>
+                        </div>
+                        <button class="btn btn-sm" id="mergeImportBtn" onclick="runMergeImport()" disabled>
+                            🔀 Execute Partial Merge
+                        </button>
+                        <div class="import-result-summary" id="mergeResult"></div>
+                    </div>
+                </div>
+
+                <!-- ─ Manual CRUD ───────────────────────────────── -->
+                <div id="students-manual" class="inner-tab-content">
+
+                    <!-- READ / SEARCH -->
+                    <div class="admin-card">
+                        <div class="admin-card-title">🔍 Read Student Record</div>
+                        <div class="search-bar" style="max-width:500px;margin-bottom:12px;">
+                            <input type="text" id="manualReadInput"
+                                placeholder="Enter Roll No (e.g. 24AD010) or 12-digit Reg No…"
+                                onkeydown="if(event.key==='Enter') manualReadStudent()">
+                            <button class="btn btn-sm" onclick="manualReadStudent()">🔍 Read Record</button>
+                        </div>
+                        <div id="manualReadResult" style="display:none;margin-top:16px;"></div>
+                    </div>
+
+                    <!-- CREATE -->
+                    <div class="admin-card">
+                        <div class="admin-card-title">➕ Create Student Record</div>
+                        <div class="form-grid">
+                            <input id="m_rollNo" placeholder="Roll No (e.g. 24AD010) *">
+                            <input id="m_fullName" placeholder="Full Name *">
+                            <input id="m_regNo" placeholder="Register No (12 digits) *">
+                            <select id="m_department">
+                                <option value="" disabled selected hidden>Department *</option>
+                                <option value="AI&DS">AI&DS — Artificial Intelligence & Data Science</option>
+                                <option value="CSE-A">CSE-A — Computer Science & Engineering A</option>
+                                <option value="CSE-B">CSE-B — Computer Science & Engineering B</option>
+                                <option value="ECE">ECE — Electronics & Communication Engineering</option>
+                                <option value="EEE">EEE — Electrical & Electronics Engineering</option>
+                                <option value="MECH">MECH — Mechanical Engineering</option>
+                                <option value="IT">IT — Information Technology</option>
+                            </select>
+                            <input id="m_batch" placeholder="Batch (e.g. 2024-2028)">
+                            <input id="m_dob" type="date" title="Date of Birth">
+                            <input id="m_cgpa" placeholder="CGPA (0–10)" type="number" step="0.01" min="0" max="10">
+                            <input id="m_attendance" placeholder="Attendance % (0–100)" type="number" min="0" max="100">
+                            <select id="m_accommodation">
+                                <option value="" disabled selected hidden>Accommodation Type</option>
+                                <option value="Dayscholar">Dayscholar</option>
+                                <option value="Hosteler">Hosteler</option>
+                            </select>
+                            <input id="m_address" placeholder="Address">
+                            <input id="m_parentName" placeholder="Parent / Guardian Name">
+                            <input id="m_parentNumber" placeholder="Parent Phone (10 digits)">
+                            <input id="m_phoneNumber" placeholder="Student Phone (10 digits)">
+                            <input id="m_photoUrl" placeholder="Photo URL (optional)">
+                        </div>
+                        <button class="btn btn-sm" onclick="manualCreate()">➕ Create Record</button>
+                    </div>
+
+                    <!-- UPDATE -->
+                    <div class="admin-card">
+                        <div class="admin-card-title">💾 Update Existing Record</div>
+                        <div class="form-grid">
+                            <input id="u_rollNo" placeholder="Roll No (required) *">
+                            <input id="u_fullName" placeholder="Full Name">
+                            <input id="u_regNo" placeholder="Register No (12 digits)">
+                            <select id="u_department">
+                                <option value="" disabled selected hidden>Department (optional)</option>
+                                <option value="AI&DS">AI&DS — Artificial Intelligence & Data Science</option>
+                                <option value="CSE-A">CSE-A — Computer Science & Engineering A</option>
+                                <option value="CSE-B">CSE-B — Computer Science & Engineering B</option>
+                                <option value="ECE">ECE — Electronics & Communication Engineering</option>
+                                <option value="EEE">EEE — Electrical & Electronics Engineering</option>
+                                <option value="MECH">MECH — Mechanical Engineering</option>
+                                <option value="IT">IT — Information Technology</option>
+                            </select>
+                            <input id="u_batch" placeholder="Batch (e.g. 2024-2028)">
+                            <input id="u_dob" type="date" title="Date of Birth">
+                            <input id="u_cgpa" placeholder="CGPA (0–10)" type="number" step="0.01" min="0" max="10">
+                            <input id="u_attendance" placeholder="Attendance %" type="number" min="0" max="100">
+                            <select id="u_accommodation">
+                                <option value="" disabled selected hidden>Accommodation</option>
+                                <option value="Dayscholar">Dayscholar</option>
+                                <option value="Hosteler">Hosteler</option>
+                            </select>
+                            <input id="u_address" placeholder="Address">
+                            <input id="u_parentName" placeholder="Parent Name">
+                            <input id="u_parentNumber" placeholder="Parent Phone">
+                            <input id="u_phoneNumber" placeholder="Student Phone">
+                            <input id="u_photoUrl" placeholder="Photo URL">
+                        </div>
+                        <button class="btn btn-sm" onclick="manualUpdate()">💾 Update Record</button>
+                    </div>
+
+                    <!-- DELETE -->
+                    <div class="admin-card">
+                        <div class="admin-card-title">🗑 Delete Student Record</div>
+                        <div class="form-grid">
+                            <input id="del_rollNo" placeholder="Roll No *">
+                            <input id="del_dob" type="date" title="Date of Birth for verification">
+                        </div>
+                        <button class="btn btn-sm btn-danger" onclick="manualDelete()">🗑 Delete Record</button>
+                    </div>
+                </div>
+
+                <!-- ─ View All Students ──────────────────────────── -->
+                <div id="students-read-all" class="inner-tab-content">
+                    <div class="admin-card">
+                        <div class="admin-card-title">📋 All Student Records</div>
+                        <div class="view-toolbar">
+                            <div class="toolbar-left">
+                                <button class="btn btn-sm" onclick="loadAllStudents()">🔄 Refresh List</button>
+                            </div>
+                            <div class="toolbar-filters">
+                                <div class="filter-group">
+                                    <label for="filterDepartment" class="filter-label">🏛️ Department:</label>
+                                    <select id="filterDepartment" class="filter-select" onchange="applyStudentFilters()">
+                                        <option value="ALL">All Departments</option>
+                                        <option value="AI&DS">AI&DS</option>
+                                        <option value="CSE-A">CSE-A</option>
+                                        <option value="CSE-B">CSE-B</option>
+                                        <option value="ECE">ECE</option>
+                                        <option value="EEE">EEE</option>
+                                        <option value="MECH">MECH</option>
+                                        <option value="IT">IT</option>
+                                    </select>
+                                </div>
+                                <div class="filter-group">
+                                    <label for="filterBatch" class="filter-label">📆 Batch:</label>
+                                    <select id="filterBatch" class="filter-select" onchange="applyStudentFilters()">
+                                        <option value="ALL">All Batches</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="admin-table-wrapper">
+                            <table class="admin-table">
+                                <thead>
+                                    <tr>
+                                        <th>Roll No</th>
+                                        <th>Reg No</th>
+                                        <th>Full Name</th>
+                                        <th>Dept</th>
+                                        <th>Batch</th>
+                                        <th>CGPA</th>
+                                        <th>Attendance</th>
+                                        <th>Accommodation</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="allStudentsBody">
+                                    <tr>
+                                        <td colspan="8"
+                                            style="text-align:center;color:var(--text-secondary);padding:30px;">
+                                            Click "Refresh List" to load records
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div><!-- /#view-students -->
+
+            <!-- ══════════════════════════════════════════════════════
+             VIEW: MARKS
+             Bulk CSV ingestion + Inspector side-drawer
+        ══════════════════════════════════════════════════════ -->
+            <div id="view-marks" class="admin-view">
+                <h2 class="admin-page-title">Marks Management</h2>
+
+
+                <!-- Bulk Ingestion -->
+                <div class="admin-card">
+                    <div class="admin-card-title">📥 Bulk Marks Ingestion</div>
+
+                    <!-- Evaluation Phase & Injection Strategy (Side-by-Side Toolbar) -->
+                    <div style="display:flex;align-items:flex-end;gap:16px;margin-bottom:14px;flex-wrap:wrap;">
+                        <div style="flex:1;min-width:240px;">
+                            <label style="font-size:13px;color:var(--text-secondary);font-weight:600;display:block;margin-bottom:8px;">
+                                Evaluation Phase
+                            </label>
+                            <select id="marksPhaseSelect" class="phase-select-inline" style="width:100%;height:44px;" onchange="toggleCustomPhaseInput('marks', this.value)">
+                                <option value="">— Select Test Type —</option>
+                                <option value="ct1">CT1 — Concept Test I</option>
+                                <option value="cat1">CAT1 — Continuous Assessment Test I</option>
+                                <option value="as1">AS1 — Assignment I</option>
+                                <option value="ct2">CT2 — Concept Test II</option>
+                                <option value="cat2">CAT2 — Continuous Assessment Test II</option>
+                                <option value="as2">AS2 — Assignment II</option>
+                                <option value="total">TOTAL — Overall Total Marks</option>
+                                <option value="custom">➕ Other / Custom Phase…</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label style="font-size:13px;color:var(--text-secondary);font-weight:600;display:block;margin-bottom:8px;">
+                                Injection Strategy
+                            </label>
+                            <div class="segmented-pill-container" id="marksInjectionPillGroup">
+                                <button type="button" class="segmented-pill-btn active" id="pillModeOverride" onclick="setMarksInjectionMode('override')" title="Patch / Differential Merge">
+                                    🔄 Override
+                                </button>
+                                <button type="button" class="segmented-pill-btn" id="pillModeInsert" onclick="setMarksInjectionMode('insert')" title="Destructive Overwrite / Replace">
+                                    ⚡ Insert
+                                </button>
+                                <input type="hidden" id="marksInjectionMode" value="override">
+                            </div>
+                        </div>
+                    </div>
+                    <input type="text" id="marksCustomPhaseInput" placeholder="Enter custom phase name (e.g. quiz1, midterm, project1)…" style="display:none;margin-top:-4px;margin-bottom:14px;width:100%;padding:10px 14px;border-radius:var(--radius-md);border:1px solid var(--glass-border);background:rgba(0,0,0,0.3);color:#fff;font-size:14px;">
+
+                    <div class="csv-schema-hint">
+                        <code>Required columns: regNo, [SUBJECT_1], [SUBJECT_2], … </code>
+                    </div>
+                    <div class="csv-drop-zone" id="marksDropZone">
+                        <input type="file" accept=".xlsx,.xls,.csv" id="marksFileInput"
+                            onchange="handleFileSelect('marks',this)">
+                        <div class="csv-drop-icon">📊</div>
+                        <div class="csv-drop-label">Drop Excel (.xlsx, .xls) or CSV file here or click to browse</div>
+                        <div class="csv-drop-hint">.xlsx, .xls, .csv files supported</div>
+                        <div class="csv-file-name" id="marksFileName"></div>
+                    </div>
+                    <button class="btn btn-sm" id="marksIngestBtn" onclick="runMarksIngestion()" disabled>
+                        📥 Ingest Marks
+                    </button>
+                    <div class="import-result-summary" id="marksResult"></div>
+                </div>
+
+                <!-- Student Inspector -->
+                <div class="admin-card">
+                    <div class="admin-card-title">🔍 Student Inspector</div>
+
+                    <div class="search-bar">
+                        <input type="text" id="inspectorInput"
+                            placeholder="Enter Roll No (e.g. 24AD010) or 12-digit Reg No…"
+                            onkeydown="if(event.key==='Enter') runInspector()">
+                        <button onclick="runInspector()">🔍 Inspect</button>
+                    </div>
+                </div>
+            </div><!-- /#view-marks -->
+
+
+
+            <!-- ══════════════════════════════════════════════════════
+             VIEW: DANGER ZONE
+             Global phase purge via deleteField() + individual delete
+        ══════════════════════════════════════════════════════ -->
+            <div id="view-danger" class="admin-view">
+                <h2 class="admin-page-title">⚠ Danger Zone</h2>
+
+
+                <!-- Granular Marks Phase Purge (Feature 2) -->
+                <div class="danger-zone-card">
+                    <div class="danger-zone-title">☠ Granular Marks Phase Purge</div>
+                    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:12px;">
+                        Purge evaluation marks with multi-level filtering by Phase, Department, and Subject/Course.
+                    </div>
+
+                    <!-- Side-by-side: Phase to Purge + Department Filter + Course/Subject Filter -->
+                    <div style="display:flex;align-items:flex-end;gap:12px;margin-bottom:16px;flex-wrap:wrap;">
+                        <div style="flex:1.2;min-width:200px;">
+                            <label style="font-size:13px;color:var(--text-secondary);font-weight:600;display:block;margin-bottom:8px;">
+                                Phase to Purge *
+                            </label>
+                            <select id="purgePhaseSel" class="phase-select-inline"
+                                style="width:100%;height:44px;background:rgba(255,69,58,0.05);border-color:rgba(255,69,58,0.3);color:var(--danger);"
+                                onchange="toggleCustomPhaseInput('purge', this.value); if(window.onPurgeDeptChange) window.onPurgeDeptChange(); else if(window.updatePurgeSecurityHint) window.updatePurgeSecurityHint();">
+                                <option value="">— Select Phase —</option>
+                                <option value="ct1">CT1 — Concept Test I</option>
+                                <option value="cat1">CAT1 — Continuous Assessment Test I</option>
+                                <option value="as1">AS1 — Assignment I</option>
+                                <option value="ct2">CT2 — Concept Test II</option>
+                                <option value="cat2">CAT2 — Continuous Assessment Test II</option>
+                                <option value="as2">AS2 — Assignment II</option>
+                                <option value="total">TOTAL — Overall Total Marks</option>
+                                <option value="custom">⚡ Other / Custom Phase…</option>
+                            </select>
+                        </div>
+
+                        <div style="flex:1;min-width:180px;">
+                            <label style="font-size:13px;color:var(--text-secondary);font-weight:600;display:block;margin-bottom:8px;">
+                                Filter 1: Department
+                            </label>
+                            <select id="purgeDeptSel" class="phase-select-inline"
+                                style="width:100%;height:44px;background:rgba(255,69,58,0.05);border-color:rgba(255,69,58,0.3);color:var(--danger);"
+                                onchange="onPurgeDeptChange()">
+                                <option value="ALL">All Departments</option>
+                                <option value="AI&DS">AI&DS</option>
+                                <option value="CSE-A">CSE-A</option>
+                                <option value="CSE-B">CSE-B</option>
+                                <option value="ECE">ECE</option>
+                                <option value="EEE">EEE</option>
+                                <option value="MECH">MECH</option>
+                                <option value="IT">IT</option>
+                            </select>
+                        </div>
+
+                        <div style="flex:1;min-width:180px;">
+                            <label style="font-size:13px;color:var(--text-secondary);font-weight:600;display:block;margin-bottom:8px;">
+                                Filter 2: Course / Subject
+                            </label>
+                            <select id="purgeCourseSel" class="phase-select-inline"
+                                style="width:100%;height:44px;background:rgba(255,69,58,0.05);border-color:rgba(255,69,58,0.3);color:var(--danger);"
+                                onchange="if(window.updatePurgeSecurityHint) window.updatePurgeSecurityHint();">
+                                <option value="ALL">All Courses</option>
+                            </select>
+                        </div>
+                    </div>
+                    <input type="text" id="purgeCustomPhaseInput" placeholder="Enter custom phase key to purge (e.g. quiz1, midterm)…" style="display:none;margin-top:-6px;margin-bottom:16px;width:100%;padding:10px 14px;border-radius:var(--radius-md);border:1px solid rgba(255,69,58,0.3);background:rgba(255,69,58,0.05);color:var(--danger);font-size:14px;" oninput="if(window.updatePurgeSecurityHint) window.updatePurgeSecurityHint();">
+
+                    <label class="confirm-input-label">
+                        Type <strong id="purgeConfirmHint" style="color:var(--danger);">DELETE {PHASE}</strong> to confirm:
+                    </label>
+                    <input type="text" class="confirm-input" id="purgeConfirmInput"
+                        placeholder="Type confirmation phrase exactly…">
+                    <button class="btn btn-danger btn-sm" onclick="runGlobalPurge()">
+                        ⚡ Execute Purge
+                    </button>
+                    <div class="import-result-summary" id="purgeResult" style="display:none;margin-top:14px;"></div>
+                </div>
+
+                <!-- Bulk Student Deletion via File Upload (Feature 1) -->
+                <div class="danger-zone-card">
+                    <div class="danger-zone-title">🗑 Bulk Student Deletion via File Upload</div>
+                    <div style="font-size:12px;color:var(--text-secondary);margin-bottom:12px;">
+                        Upload a <code>.xlsx</code> or <code>.csv</code> file containing <code>rollNo</code> and <code>dob</code>. The system validates each student's Date of Birth against their profile before executing permanent deletion.
+                    </div>
+
+                    <div class="csv-drop-zone" id="bulkDeleteDropZone" style="border-color:rgba(255,69,58,0.3);background:rgba(255,69,58,0.03);">
+                        <input type="file" accept=".xlsx,.xls,.csv" id="bulkDeleteFileInput"
+                            onchange="handleFileSelect('bulkDelete',this)">
+                        <div class="csv-drop-icon">⚠️</div>
+                        <div class="csv-drop-label">Drop CSV or Excel (.xlsx, .xls) file here or click to browse</div>
+                        <div class="csv-drop-hint">Mandatory columns: <code>rollNo</code> (or <code>regNo</code>), <code>dob</code></div>
+                        <div class="csv-file-name" id="bulkDeleteFileName"></div>
+                    </div>
+
+                    <div style="display:flex;align-items:center;gap:16px;margin-top:14px;margin-bottom:14px;flex-wrap:wrap;">
+                        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--text-primary);user-select:none;">
+                            <input type="checkbox" id="bulkDeleteRequireDob" checked style="accent-color:var(--danger);width:16px;height:16px;">
+                            <span><strong>Validate Date of Birth</strong> (Ensure DOB matches profile)</span>
+                        </label>
+                        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--text-primary);user-select:none;">
+                            <input type="checkbox" id="bulkDeleteStrictTx" style="accent-color:var(--danger);width:16px;height:16px;">
+                            <span><strong>Strict Transaction Mode</strong> (Abort entire batch if any mismatch or error is found)</span>
+                        </label>
+                    </div>
+
+                    <label class="confirm-input-label">
+                        Type <strong style="color:var(--danger);">DELETE BULK STUDENTS</strong> to confirm:
+                    </label>
+                    <input type="text" class="confirm-input" id="bulkDeleteConfirmInput"
+                        placeholder="Type DELETE BULK STUDENTS exactly…">
+
+                    <button class="btn btn-danger btn-sm" id="bulkDeleteBtn" onclick="runBulkStudentDeletion()" disabled>
+                        🗑 Execute Bulk Deletion
+                    </button>
+                    <div class="import-result-summary" id="bulkDeleteResult" style="display:none;margin-top:14px;"></div>
+                </div>
+
+                <!-- Individual Student Delete -->
+                <div class="danger-zone-card">
+                    <div class="danger-zone-title">🗑 Delete Individual Student Record</div>
+
+                    <div class="form-grid">
+                        <input id="dz_rollNo" placeholder="Roll No *"
+                            style="background:rgba(255,69,58,0.05)!important;border-color:rgba(255,69,58,0.3)!important;color:var(--danger)!important;">
+                        <input id="dz_dob" type="date"
+                            style="background:rgba(255,69,58,0.05)!important;border-color:rgba(255,69,58,0.3)!important;color:var(--danger)!important;">
+                    </div>
+                    <button class="btn btn-danger btn-sm" onclick="dangerDeleteStudent()">🗑 Delete Student</button>
+                </div>
+            </div><!-- /#view-danger -->
+
+        </main>
+    </div><!-- /#adminApp -->
+
+    <!-- ══════════════════════════════════════════════════════════════
+     SIDE DRAWER — Student Inspector Panel (slides in from right)
+══════════════════════════════════════════════════════════════ -->
+    <div class="drawer-overlay" id="drawerOverlay" onclick="closeDrawer()"></div>
+    <div class="side-drawer" id="sideDrawer" role="dialog" aria-label="Student Inspector">
+        <div class="drawer-header">
+            <h3>🔍 Student Inspector</h3>
+            <button class="drawer-close-btn" onclick="closeDrawer()" aria-label="Close inspector">✕</button>
+        </div>
+        <div class="drawer-body" id="drawerBody">
+            <!-- Populated dynamically by renderDrawer() -->
+        </div>
+    </div>
+
+    <!-- ── Toast Notification Container ── -->
+    <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+    <!-- ══════════════════════════════════════════════════════════════
+     ADMIN COMMAND CENTER — JAVASCRIPT ENGINE
+     Organized into numbered sections for maintainability.
+══════════════════════════════════════════════════════════════ -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js";
-        import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
-        import { getAuth, signInWithEmailAndPassword,signOut } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-auth.js";
+        import {
+            getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc,
+            collection, getDocs, deleteField, query, where, writeBatch
+        } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
+        import {
+            getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged
+        } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-auth.js";
+        import { firebaseConfig } from "./firebase-config.js";
+        import { extractDepartmentCourses, normalizeDepartment as normDeptEngine } from "./marksEngine.js";
+        window.extractDepartmentCourses = extractDepartmentCourses;
 
-        const firebaseConfig = { 
-            apiKey: "AIzaSyB_tyQr722blDSsbcHYZrlIgB-kXfb309M",
-            authDomain: "student-portal-406ac.firebaseapp.com",
-            projectId: "student-portal-406ac",
-            storageBucket: "student-portal-406ac.firebasestorage.app",
-            messagingSenderId: "9138034883",
-            appId: "1:9138034883:web:87ddbe10ba4cb4c730ea76",
-            measurementId: "G-5GZW2T36P4"
-        };
+        /* ═══════════════════════════════════════════════════════════
+         * §1. FIREBASE INITIALIZATION
+         * ═══════════════════════════════════════════════════════════ */
         const app = initializeApp(firebaseConfig);
         const db = getFirestore(app);
-        const auth = getAuth(); 
+        const auth = getAuth(app);
 
-        window.verifyAdmin = () => {
-            const user = document.getElementById('adminUser').value;
-            const pass = document.getElementById('adminPass').value;
+        /* ═══════════════════════════════════════════════════════════
+         * §2. MODULE-LEVEL STATE
+         * ═══════════════════════════════════════════════════════════ */
+        let overwriteFile = null; // File buffer for Full Overwrite import
+        let mergeFile = null; // File buffer for Partial Merge import
+        let marksFile = null; // File buffer for Marks ingestion
+        let bulkDeleteFile = null; // File buffer for Bulk Student Deletion
+        let fullImportStaging = []; // Staging buffer for Full Import audit & review
+        let allStudentsCache = []; // In-memory cache for all students loaded from Firestore
+        window.allStudentsCache = allStudentsCache;
 
-            signInWithEmailAndPassword(auth, user, pass)
-                .then((userCredential) => {
-                    // SUCCESS
-                    document.getElementById('loginGate').style.display = 'none';
-                    document.getElementById('adminPanel').style.display = 'block';
-                    console.log("Access Granted for:", userCredential.user.email);
-                })
-                .catch((error) => {
-                    // FAIL
-                    alert("Invalid Credentials: " + error.message);
-                });
+        /* ═══════════════════════════════════════════════════════════
+         * §3. TOAST NOTIFICATION SYSTEM
+         * Non-blocking, auto-dismissing telemetry.
+         * Replaces all alert() calls across the admin panel.
+         * ═══════════════════════════════════════════════════════════ */
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            toast.className = `toast toast-${type}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.classList.add('hiding');
+                toast.addEventListener('animationend', () => toast.remove(), { once: true });
+            }, 3500);
+        }
+        window.showToast = showToast;
+
+        /* ═══════════════════════════════════════════════════════════
+         * §4. AUTHENTICATION
+         * ═══════════════════════════════════════════════════════════ */
+
+        /**
+         * onAuthStateChanged: Restores UI if admin is already authenticated
+         * (e.g., browser refresh during an active session).
+         */
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                document.getElementById('loginGate').style.display = 'none';
+                document.getElementById('adminApp').style.display = 'flex';
+                document.getElementById('adminEmailDisplay').textContent = user.email;
+                if (typeof loadPortalConfigIntoSettings === 'function') {
+                    loadPortalConfigIntoSettings(); // Pre-populate settings panel
+                }
+                if (typeof window.onPurgeDeptChange === 'function') {
+                    window.onPurgeDeptChange(true); // Load live published courses from Firestore
+                }
+            }
+        });
+
+        // Login button click handler
+        document.getElementById('adminLoginBtn').addEventListener('click', async () => {
+            const email = document.getElementById('adminUser').value.trim();
+            const password = document.getElementById('adminPass').value;
+            const btn = document.getElementById('adminLoginBtn');
+
+            if (!email || !password) { showToast('Enter both email and password.', 'error'); return; }
+
+            btn.textContent = 'Verifying…';
+            btn.disabled = true;
+
+            try {
+                await signInWithEmailAndPassword(auth, email, password);
+                showToast('✅ Access granted. Welcome!', 'success');
+            } catch (err) {
+                console.error('[Auth]', err);
+                showToast('❌ ' + err.message, 'error');
+            } finally {
+                btn.textContent = 'VERIFY ACCESS';
+                btn.disabled = false;
+            }
+        });
+
+        // Allow Enter key on password field to submit
+        document.getElementById('adminPass').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') document.getElementById('adminLoginBtn').click();
+        });
+
+        window.adminLogout = async () => {
+            try {
+                await signOut(auth);
+                document.getElementById('adminApp').style.display = 'none';
+                document.getElementById('loginGate').style.display = 'flex';
+                showToast('Logged out successfully.', 'info');
+            } catch (err) {
+                showToast('Logout error: ' + err.message, 'error');
+            }
         };
 
+        /* ═══════════════════════════════════════════════════════════
+         * §5. SPA NAVIGATION — View & Inner Tab Switching
+         * Pure DOM class manipulation. Zero network requests.
+         * ═══════════════════════════════════════════════════════════ */
+        window.toggleMobileSidebar = () => {
+            const sidebar = document.querySelector('.sidebar');
+            if (sidebar) sidebar.classList.toggle('mobile-open');
+        };
 
-        window.commit = async (type) => {
-            // 1. Identify the Roll No
-            const roll = document.getElementById('rollNo') ? document.getElementById('rollNo').value : document.getElementById('delRoll').value;
-            
-            if (!roll) {
-                alert("Error: Roll Number is required!");
+        window.showView = (viewName) => {
+            document.querySelectorAll('.admin-view').forEach(v => v.classList.remove('active'));
+            document.querySelectorAll('.admin-nav-item').forEach(n => n.classList.remove('active'));
+            document.getElementById(`view-${viewName}`)?.classList.add('active');
+            document.querySelector(`[data-view="${viewName}"]`)?.classList.add('active');
+            // Auto close mobile sidebar when navigating on small screens
+            document.querySelector('.sidebar')?.classList.remove('mobile-open');
+            if (viewName === 'danger' && typeof window.onPurgeDeptChange === 'function') {
+                window.onPurgeDeptChange(true);
+            }
+        };
+
+        window.switchInnerTab = (btnEl, viewPrefix, tabId) => {
+            // Scope button and content queries to the current view to avoid cross-view conflicts
+            const view = document.getElementById(`view-${viewPrefix}`);
+            view.querySelectorAll('.inner-tab-btn').forEach(b => b.classList.remove('active'));
+            view.querySelectorAll('.inner-tab-content').forEach(c => c.classList.remove('active'));
+            btnEl.classList.add('active');
+            document.getElementById(`${viewPrefix}-${tabId}`)?.classList.add('active');
+        };
+
+        /* ═══════════════════════════════════════════════════════════
+         * §6. CSV PARSING UTILITIES
+         * Pure vanilla JS — no external dependencies.
+         * ═══════════════════════════════════════════════════════════ */
+
+        /** Detects the primary column delimiter (comma, semicolon, tab, pipe) in CSV text */
+        function detectDelimiter(firstLine) {
+            const counts = {
+                ',': (firstLine.match(/,/g) || []).length,
+                ';': (firstLine.match(/;/g) || []).length,
+                '\t': (firstLine.match(/\t/g) || []).length,
+                '|': (firstLine.match(/\|/g) || []).length,
+            };
+            let best = ',';
+            let max = 0;
+            for (const [delim, count] of Object.entries(counts)) {
+                if (count > max) { max = count; best = delim; }
+            }
+            return best;
+        }
+
+        /**
+         * Parses a CSV string into { headers[], rows[] }.
+         * Auto-detects delimiters (comma, semicolon, tab, pipe) and handles double quotes.
+         */
+        function parseCSV(text) {
+            const cleanText = text.replace(/^\uFEFF/, '');
+            const lines = cleanText.trim().split(/\r?\n/);
+            if (lines.length < 2) return { headers: [], rows: [] };
+
+            const delimiter = detectDelimiter(lines[0]);
+            console.log(`[CSV Engine] Detected delimiter: "${delimiter === '\t' ? '\\t' : delimiter}"`);
+
+            const headers = splitCSVLine(lines[0], delimiter).map(h => h.replace(/^\uFEFF/, '').trim());
+            const rows = [];
+
+            for (let i = 1; i < lines.length; i++) {
+                const line = lines[i].trim();
+                if (!line) continue;
+                const values = splitCSVLine(line, delimiter);
+                const row = {};
+                headers.forEach((h, idx) => { row[h] = (values[idx] ?? '').trim(); });
+                rows.push(row);
+            }
+            return { headers, rows };
+        }
+
+        /**
+         * Universal file parser for CSV, .xlsx, and .xls files.
+         * Returns an array of JSON row objects.
+         */
+        async function parseSheetFile(file) {
+            if (!file) return [];
+            const fileName = file.name.toLowerCase();
+
+            if (fileName.endsWith('.csv')) {
+                const text = await readFileAsText(file);
+                const { headers, rows } = parseCSV(text);
+                return rows;
+            } else {
+                if (typeof XLSX === 'undefined') throw new Error('SheetJS library (XLSX) is not loaded.');
+                const data = await file.arrayBuffer();
+                const workbook = XLSX.read(data, { type: 'array' });
+                const firstSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[firstSheetName];
+                const rawJson = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+                return rawJson;
+            }
+        }
+
+        /* ═══════════════════════════════════════════════════════════
+         * SheetJS Matrix Excel Parser Engine
+         * ═══════════════════════════════════════════════════════════ */
+        async function parseAndUpsertMatrixExcel(file, testType, injectionMode = 'override') {
+            if (!file) throw new Error('No file provided.');
+            if (!testType) throw new Error('Please select a test type (e.g. CT1, CAT1, AS1).');
+            if (typeof XLSX === 'undefined') throw new Error('SheetJS library (XLSX) is not loaded.');
+
+            const METADATA_HEADERS = new Set([
+                'regno', 'registerno', 'reg_no', 'register_no', 'reg no',
+                'rollno', 'roll_no', 'roll no',
+                'fullname', 'full_name', 'name', 'studentname', 'student_name',
+                'dob', 'dateofbirth', 'date_of_birth',
+                'cgpa', 'attendance', 'accommodation', 'address',
+                'parentname', 'parentnumber', 'phonenumber', 'photourl',
+                'department', 'dept', 'batch',
+                'sno', 'slno', 's_no', 'sl_no', 'id'
+            ]);
+
+            const data = await file.arrayBuffer();
+            const workbook = XLSX.read(data, { type: 'array' });
+            const firstSheetName = workbook.SheetNames[0];
+            const worksheet = workbook.Sheets[firstSheetName];
+
+            const rawJson = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+            if (!rawJson || rawJson.length < 2) {
+                throw new Error('The uploaded sheet is empty or missing data rows.');
+            }
+
+            const headers = rawJson[0].map(h => String(h).trim());
+            const keyHeader = headers.find(h => {
+                const norm = h.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+                return norm === 'regno' || norm === 'registerno' || norm === 'rollno';
+            });
+
+            if (!keyHeader) {
+                throw new Error('CSV/Excel must contain a "regNo" or "rollNo" column header.');
+            }
+
+            const subjects = headers.filter(h => {
+                const norm = h.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+                return h.trim() !== '' && !METADATA_HEADERS.has(norm);
+            });
+
+            if (subjects.length === 0) {
+                throw new Error('No subject columns found in sheet (e.g. MATHS, PHYSICS, CS).');
+            }
+
+            const regNoMap = await buildRegNoMap();
+
+            const stats = { ok: 0, skipped: 0, errors: 0, total: rawJson.length - 1 };
+            const rejectedList = [];
+            const promises = [];
+
+            for (let i = 1; i < rawJson.length; i++) {
+                const rowArray = rawJson[i];
+                if (!rowArray || rowArray.every(cell => String(cell).trim() === '')) continue;
+
+                const row = {};
+                headers.forEach((h, idx) => { row[h] = rowArray[idx] ?? ''; });
+
+                const rawVal = String(row[keyHeader] || '').trim();
+                if (!rawVal) {
+                    stats.skipped++;
+                    rejectedList.push(`Row ${i + 1}: Missing student identifier (${keyHeader})`);
+                    continue;
+                }
+
+                const rawUpper = rawVal.toUpperCase();
+                const fmtVal = formatRegNo(rawVal);
+                const resolvedId = regNoMap[rawVal] || regNoMap[rawUpper] || regNoMap[fmtVal];
+
+                const rollNo = resolvedId || (rawVal.length <= 10 && !/^\d{12}$/.test(rawVal) ? rawUpper : null);
+
+                if (!rollNo) {
+                    const reason = `Student ID "${rawVal}" not found in database. Ensure student profile exists.`;
+                    stats.skipped++;
+                    rejectedList.push(`Row ${i + 1}: ${reason}`);
+                    continue;
+                }
+
+                const phaseScores = {};
+                for (const subj of subjects) {
+                    const valStr = String(row[subj] ?? '').trim();
+                    if (valStr !== '') {
+                        const num = parseFloat(valStr);
+                        if (!isNaN(num)) {
+                            phaseScores[subj] = num;
+                        }
+                    }
+                }
+
+                if (Object.keys(phaseScores).length === 0) {
+                    stats.skipped++;
+                    rejectedList.push(`Row ${i + 1} (${rollNo}): No score entries found for subjects`);
+                    continue;
+                }
+
+                if (injectionMode === 'insert') {
+                    // Strategy 1: INSERT (Destructive Overwrite / Replace target assessment block)
+                    promises.push(
+                        updateDoc(doc(db, 'students', rollNo), {
+                            [`marks.${testType}`]: phaseScores
+                        })
+                        .catch(err => {
+                            return setDoc(doc(db, 'students', rollNo), {
+                                marks: { [testType]: phaseScores }
+                            }, { merge: true });
+                        })
+                        .then(() => {
+                            stats.ok++;
+                            try {
+                                const raw = localStorage.getItem('studentMarksDB');
+                                const dbMap = raw ? JSON.parse(raw) : {};
+                                if (!dbMap[rollNo]) dbMap[rollNo] = {};
+                                dbMap[rollNo][testType] = { ...phaseScores };
+                                localStorage.setItem('studentMarksDB', JSON.stringify(dbMap));
+                            } catch (e) { }
+                        })
+                        .catch(err => {
+                            console.error(`[Matrix Engine INSERT] Row ${i + 1} (${rollNo}) write failed:`, err);
+                            stats.errors++;
+                            rejectedList.push(`Row ${i + 1} (${rollNo}): Firestore write error (${err.message})`);
+                        })
+                    );
+                } else {
+                    // Strategy 2: OVERRIDE (Patch / Differential Column Merge)
+                    promises.push(
+                        setDoc(doc(db, 'students', rollNo), {
+                            marks: { [testType]: phaseScores }
+                        }, { merge: true })
+                        .then(() => {
+                            stats.ok++;
+                            try {
+                                const raw = localStorage.getItem('studentMarksDB');
+                                const dbMap = raw ? JSON.parse(raw) : {};
+                                if (!dbMap[rollNo]) dbMap[rollNo] = {};
+                                if (!dbMap[rollNo][testType]) dbMap[rollNo][testType] = {};
+                                Object.assign(dbMap[rollNo][testType], phaseScores);
+                                localStorage.setItem('studentMarksDB', JSON.stringify(dbMap));
+                            } catch (e) { }
+                        })
+                        .catch(err => {
+                            console.error(`[Matrix Engine OVERRIDE] Row ${i + 1} (${rollNo}) write failed:`, err);
+                            stats.errors++;
+                            rejectedList.push(`Row ${i + 1} (${rollNo}): Firestore write error (${err.message})`);
+                        })
+                    );
+                }
+            }
+
+            await Promise.all(promises);
+            return { stats, rejectedList, subjects, testType };
+        }
+
+        /** Splits a single CSV line, respecting double-quoted fields and custom delimiters. */
+        function splitCSVLine(line, delimiter = ',') {
+            const result = [];
+            let current = '', inQuotes = false;
+
+            for (let i = 0; i < line.length; i++) {
+                const ch = line[i];
+                if (ch === '"') {
+                    if (inQuotes && line[i + 1] === '"') { current += '"'; i++; }
+                    else { inQuotes = !inQuotes; }
+                } else if (ch === delimiter && !inQuotes) {
+                    result.push(current);
+                    current = '';
+                } else {
+                    current += ch;
+                }
+            }
+            result.push(current);
+            return result;
+        }
+
+        /** Reads a File object and resolves with its UTF-8 text content. */
+        function readFileAsText(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => resolve(e.target.result);
+                reader.onerror = () => reject(new Error('File read failed'));
+                reader.readAsText(file);
+            });
+        }
+
+        const currentFiles = {};
+
+        /* ═══════════════════════════════════════════════════════════
+         * §7. FILE SELECTION HANDLER (shared across all importers)
+         * ═══════════════════════════════════════════════════════════ */
+        window.handleFileSelect = (type, inputEl) => {
+            const file = inputEl.files[0];
+            if (!file) return;
+
+            if (type === 'overwrite') {
+                overwriteFile = file;
+                document.getElementById('overwriteFileName').textContent = `📄 ${file.name}`;
+                document.getElementById('overwriteImportBtn').disabled = false;
+            } else if (type === 'merge') {
+                mergeFile = file;
+                document.getElementById('mergeFileName').textContent = `📄 ${file.name}`;
+                document.getElementById('mergeImportBtn').disabled = false;
+            } else if (type === 'marks') {
+                marksFile = file;
+                document.getElementById('marksFileName').textContent = `📄 ${file.name}`;
+                document.getElementById('marksIngestBtn').disabled = false;
+            } else if (type === 'bulkDelete') {
+                bulkDeleteFile = file;
+                currentFiles['bulkDelete'] = file;
+                document.getElementById('bulkDeleteFileName').textContent = `📄 ${file.name}`;
+                document.getElementById('bulkDeleteBtn').disabled = false;
+            }
+        };
+
+        /* ─────────────────────────────────────────────────────────
+         * Utility: Date Normalization Engine
+         * Converts YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY into canonical YYYY-MM-DD
+         * ───────────────────────────────────────────────────────── */
+        const MONTH_NAMES = {
+            jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3,
+            apr: 4, april: 4, may: 5, jun: 6, june: 6, jul: 7, july: 7,
+            aug: 8, august: 8, sep: 9, september: 9, oct: 10, october: 10,
+            nov: 11, november: 11, dec: 12, december: 12
+        };
+
+        function normalizeDate(str) {
+            if (!str && str !== 0) return '';
+            if (str instanceof Date && !isNaN(str.getTime())) {
+                return `${str.getFullYear()}-${String(str.getMonth() + 1).padStart(2, '0')}-${String(str.getDate()).padStart(2, '0')}`;
+            }
+            const clean = String(str).replace(/\u00A0/g, ' ').trim();
+            if (!clean) return '';
+
+            // 1. Handle Excel numeric date serial codes (e.g. 38122 for 15-May-2004)
+            if (/^\d{4,5}(\.\d+)?$/.test(clean)) {
+                const serial = parseFloat(clean);
+                if (serial >= 1000 && serial <= 60000) {
+                    const utcDays = Math.floor(serial - 25569);
+                    const dateObj = new Date(utcDays * 86400 * 1000);
+                    if (!isNaN(dateObj.getTime())) {
+                        return `${dateObj.getUTCFullYear()}-${String(dateObj.getUTCMonth() + 1).padStart(2, '0')}-${String(dateObj.getUTCDate()).padStart(2, '0')}`;
+                    }
+                }
+            }
+
+            // 2. Handle Text Month dates: e.g. "12-Sep-2004", "12 Sep 2004", "Sep 12, 2004"
+            const textMatch1 = clean.match(/^(\d{1,2})[-/\s]([a-zA-Z]{3,9})[-/\s](\d{2,4})$/);
+            if (textMatch1) {
+                const d = textMatch1[1].padStart(2, '0');
+                const mStr = textMatch1[2].toLowerCase();
+                let y = textMatch1[3];
+                if (y.length === 2) y = (parseInt(y, 10) >= 40 ? '19' : '20') + y;
+                const m = MONTH_NAMES[mStr];
+                if (m) return `${y}-${String(m).padStart(2, '0')}-${d}`;
+            }
+
+            const textMatch2 = clean.match(/^([a-zA-Z]{3,9})[-/\s](\d{1,2}),?[-/\s](\d{2,4})$/);
+            if (textMatch2) {
+                const mStr = textMatch2[1].toLowerCase();
+                const d = textMatch2[2].padStart(2, '0');
+                let y = textMatch2[3];
+                if (y.length === 2) y = (parseInt(y, 10) >= 40 ? '19' : '20') + y;
+                const m = MONTH_NAMES[mStr];
+                if (m) return `${y}-${String(m).padStart(2, '0')}-${d}`;
+            }
+
+            // 3. Standard YYYY-MM-DD or YYYY/MM/DD
+            let m = clean.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+            if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+
+            // 4. Standard DD-MM-YYYY or MM-DD-YYYY (including 2-digit years)
+            m = clean.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
+            if (m) {
+                let y = m[3];
+                if (y.length === 2) y = (parseInt(y, 10) >= 40 ? '19' : '20') + y;
+                return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+            }
+
+            const parsed = new Date(clean);
+            if (!isNaN(parsed.getTime())) {
+                return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+            }
+            return clean;
+        }
+
+        /* ─────────────────────────────────────────────────────────
+         * Utility: Resilient Date Comparator
+         * Handles ISO dates, DD-MM-YYYY vs MM-DD-YYYY Excel inversion,
+         * Excel serial numbers, and timezone 1-day boundary offsets.
+         * ───────────────────────────────────────────────────────── */
+        function areDatesMatching(providedDate, dbDate) {
+            if (!providedDate || !dbDate) return false;
+            const normP = normalizeDate(providedDate);
+            const normD = normalizeDate(dbDate);
+            if (!normP || !normD) return false;
+
+            // 1. Direct canonical string match (e.g. 2004-05-15 === 2004-05-15)
+            if (normP === normD) return true;
+
+            // 2. Excel Day & Month Inversion check (e.g. 2004-10-03 vs 2004-03-10, 2004-05-11 vs 2004-11-05)
+            const pParts = normP.split('-');
+            const dParts = normD.split('-');
+            if (pParts.length === 3 && dParts.length === 3) {
+                if (pParts[0] === dParts[0] && pParts[1] === dParts[2] && pParts[2] === dParts[1]) {
+                    return true;
+                }
+            }
+
+            // 3. Timezone boundary offset check for Date objects or Excel serials
+            if (providedDate instanceof Date || /^\d{4,5}$/.test(String(providedDate).trim())) {
+                const dP = new Date(normP);
+                const dD = new Date(normD);
+                if (!isNaN(dP.getTime()) && !isNaN(dD.getTime())) {
+                    const diffHours = Math.abs(dP.getTime() - dD.getTime()) / (1000 * 60 * 60);
+                    if (diffHours <= 26) return true;
+                }
+            }
+
+            return false;
+        }
+
+        /* ─────────────────────────────────────────────────────────
+         * Utility: Register Number Formatter (fixes Excel scientific notation e.g. 3.11124E+11)
+         * ───────────────────────────────────────────────────────── */
+        function formatRegNo(val) {
+            if (!val) return '';
+            let str = String(val).trim();
+            if (/[eE]\+?/.test(str)) {
+                try {
+                    const num = Number(str);
+                    if (!isNaN(num)) return BigInt(Math.round(num)).toString();
+                } catch (e) { }
+            }
+            return str;
+        }
+
+        /* ─────────────────────────────────────────────────────────
+         * Utility: Department Normalization Engine
+         * Canonical exact values: ['AI&DS', 'CSE-A', 'CSE-B', 'ECE', 'EEE', 'MECH', 'IT']
+         * ───────────────────────────────────────────────────────── */
+        function normalizeDepartment(val) {
+            if (!val) return 'AI&DS';
+            const str = String(val).trim();
+            if (!str) return 'AI&DS';
+
+            const clean = str.toUpperCase().replace(/\s+/g, '');
+            if (clean === 'AIDS' || clean === 'AI&DS' || clean === 'AI' || clean === 'AI/DS' || clean === 'AIANDDS' || clean.includes('ARTIFICIAL')) return 'AI&DS';
+            if (clean === 'CSEA' || clean === 'CSE-A' || clean === 'CSE_A' || clean === 'CSE-1' || clean === 'CSE1') return 'CSE-A';
+            if (clean === 'CSEB' || clean === 'CSE-B' || clean === 'CSE_B' || clean === 'CSE-2' || clean === 'CSE2') return 'CSE-B';
+            if (clean === 'ECE' || clean === 'EC' || (clean.includes('ELECTRONIC') && clean.includes('COMMUNICATION'))) return 'ECE';
+            if (clean === 'EEE' || clean === 'EE' || clean.includes('ELECTRICAL')) return 'EEE';
+            if (clean === 'MECH' || clean === 'ME' || clean.includes('MECHANICAL')) return 'MECH';
+            if (clean === 'IT' || clean.includes('INFORMATION')) return 'IT';
+
+            const canonicalList = ['AI&DS', 'CSE-A', 'CSE-B', 'ECE', 'EEE', 'MECH', 'IT'];
+            const match = canonicalList.find(c => c.toUpperCase() === clean);
+            if (match) return match;
+
+            return 'AI&DS';
+        }
+        window.normalizeDepartment = normalizeDepartment;
+
+        /* ═══════════════════════════════════════════════════════════
+         * §8. RegNo → RollNo LOOKUP MAP BUILDER
+         *
+         * Fetches all student documents once and builds an in-memory
+         * map: { [regNo]: rollNo (document ID) }
+         *
+         * Handles both raw string and exponential scientific notation strings.
+         * ═══════════════════════════════════════════════════════════ */
+        async function buildRegNoMap() {
+            const snap = await getDocs(collection(db, 'students'));
+            const regMap = {};
+            snap.forEach(docSnap => {
+                const data = docSnap.data();
+                const docId = docSnap.id.trim().toUpperCase();
+                regMap[docId] = docSnap.id;
+                regMap[docSnap.id.trim()] = docSnap.id;
+                if (data.regNo) {
+                    const rawReg = String(data.regNo).trim();
+                    const fmtReg = formatRegNo(data.regNo);
+                    regMap[rawReg] = docSnap.id;
+                    regMap[rawReg.toUpperCase()] = docSnap.id;
+                    if (fmtReg) regMap[fmtReg] = docSnap.id;
+                }
+            });
+            console.log(`[CSV Engine] RegNo index built: ${Object.keys(regMap).length} key entries.`);
+            return regMap;
+        }
+
+        /* ═══════════════════════════════════════════════════════════
+         * §9. IMPORT RESULT SUMMARY RENDERER
+         * ═══════════════════════════════════════════════════════════ */
+        function renderResultSummary(containerId, stats, rejectedList = []) {
+            const el = document.getElementById(containerId);
+            el.classList.add('visible');
+
+            let rejectedHtml = '';
+            if (rejectedList.length > 0) {
+                rejectedHtml = `
+                <div class="result-rejected-list">
+                    <strong>❌ Rejected Dataset Records (${rejectedList.length}):</strong>
+                    <ul>
+                        ${rejectedList.map(r => `<li>${r}</li>`).join('')}
+                    </ul>
+                </div>
+            `;
+            }
+
+            el.innerHTML = `
+            <div class="result-row">
+                <span class="result-label">✅ Successfully written</span>
+                <span class="result-val-ok">${stats.ok}</span>
+            </div>
+            <div class="result-row">
+                <span class="result-label">⚠ Skipped (no update data)</span>
+                <span class="result-val-warn">${stats.skipped}</span>
+            </div>
+            <div class="result-row">
+                <span class="result-label">❌ Rejected / Write errors</span>
+                <span class="result-val-err">${stats.errors}</span>
+            </div>
+            <div class="result-row">
+                <span class="result-label">📋 Total rows processed</span>
+                <span style="font-weight:600;">${stats.total}</span>
+            </div>
+            ${rejectedHtml}
+        `;
+        }
+
+        /* ═══════════════════════════════════════════════════════════
+         * §10. FULL OVERWRITE CSV IMPORT  (setDoc)
+         *
+         * Strategy:
+         *   1. Build regNo → rollNo map from current DB state
+         *   2. For each CSV row:
+         *      a. Lookup rollNo from regNo via map
+         *      b. If found → overwrite that document ID
+         *      c. If not found → try rollNo column to create new doc
+         *   3. Strict validation: If EITHER rollNo OR regNo is missing, REJECT row.
+         * ═══════════════════════════════════════════════════════════ */
+        /* ═══════════════════════════════════════════════════════════
+         * §10. FULL OVERWRITE CSV IMPORT (Pre-Ingestion Audit & Review)
+         *
+         * Strategy:
+         *   1. Parse CSV and build regNo → rollNo index.
+         *   2. Audit all 10 document attributes for missing values.
+         *   3. Render interactive review panel with Accept/Reject controls per record.
+         *   4. Write ONLY accepted records to Firestore on confirmation.
+         * ═══════════════════════════════════════════════════════════ */
+        window.runFullOverwriteImport = async () => {
+            if (!overwriteFile) { showToast('No file selected.', 'error'); return; }
+
+            const btn = document.getElementById('overwriteImportBtn');
+            btn.textContent = '⏳ Auditing CSV…';
+            btn.disabled = true;
+
+            try {
+                const text = await readFileAsText(overwriteFile);
+                const { headers, rows } = parseCSV(text);
+
+                if (!headers.includes('regNo')) {
+                    showToast('❌ CSV missing required column: regNo', 'error');
+                    return;
+                }
+
+                showToast(`📂 Parsing ${rows.length} rows… building RegNo index.`, 'info');
+                const regNoMap = await buildRegNoMap();
+
+                fullImportStaging = [];
+
+                for (const [i, row] of rows.entries()) {
+                    const csvRegNo = formatRegNo(row['regNo']);
+                    const csvRollNo = String(row['rollNo'] || '').trim().toUpperCase();
+                    const studentName = row['fullName'] || 'Unknown Student';
+
+                    const docId = regNoMap[csvRegNo] || csvRollNo;
+
+                    if (!csvRegNo || !docId) {
+                        const reason = (!csvRegNo && !docId)
+                            ? 'Missing both Roll No and Reg No'
+                            : (!csvRegNo ? 'Missing mandatory Register Number (regNo)' : 'Missing mandatory Roll Number (rollNo)');
+
+                        fullImportStaging.push({
+                            idx: i,
+                            rowNum: i + 2,
+                            docId: docId || 'UNKNOWN',
+                            regNo: csvRegNo || 'MISSING',
+                            rollNo: csvRollNo || 'MISSING',
+                            studentName: studentName,
+                            payload: null,
+                            missingFields: [],
+                            isInvalid: true,
+                            invalidReason: reason,
+                            status: 'rejected'
+                        });
+                        continue;
+                    }
+
+                    const batchVal = row['batch'] || row['batchInfo'] || row['batch_info'] || row['batchYear'] || row['batch_year'] || '';
+                    const payload = {
+                        regNo: csvRegNo,
+                        fullName: row['fullName'] || '',
+                        batch: batchVal,
+                        dob: row['dob'] ? normalizeDate(row['dob']) : '',
+                        cgpa: parseFloat(row['cgpa']) || 0,
+                        attendance: parseFloat(row['attendance']) || 0,
+                        accommodation: row['accommodation'] || '',
+                        address: row['address'] || '',
+                        parentName: row['parentName'] || '',
+                        parentNumber: row['parentNumber'] || '',
+                        phoneNumber: row['phoneNumber'] || '',
+                        photoUrl: row['photoUrl'] || '',
+                    };
+
+                    // Ingest any arbitrary dynamic custom profile columns
+                    const KNOWN_CSV_KEYS = new Set([
+                        'regno', 'registerno', 'reg_no', 'register_no', 'reg no',
+                        'rollno', 'roll_no', 'roll no',
+                        'fullname', 'full_name', 'name', 'studentname', 'student_name',
+                        'dob', 'dateofbirth', 'date_of_birth',
+                        'cgpa', 'attendance', 'accommodation', 'address',
+                        'parentname', 'parentnumber', 'phonenumber', 'photourl',
+                        'sno', 'slno', 's_no', 'sl_no', 'id', 'batch', 'batchinfo',
+                        'batch_info', 'batchyear', 'batch_year', 'marks'
+                    ]);
+
+                    for (const col in row) {
+                        const normCol = col.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+                        if (!KNOWN_CSV_KEYS.has(normCol)) {
+                            const valStr = String(row[col] ?? '').trim();
+                            if (valStr !== '') {
+                                const num = parseFloat(valStr);
+                                payload[col] = (!isNaN(num) && /^-?\d+(\.\d+)?$/.test(valStr)) ? num : valStr;
+                            }
+                        }
+                    }
+
+                    const missingFields = scanMissingAttributes(payload);
+
+                    fullImportStaging.push({
+                        idx: i,
+                        rowNum: i + 2,
+                        docId: docId,
+                        regNo: csvRegNo,
+                        rollNo: docId,
+                        studentName: studentName,
+                        payload: payload,
+                        missingFields: missingFields,
+                        isInvalid: false,
+                        invalidReason: '',
+                        status: 'accepted'
+                    });
+                }
+
+                renderFullImportReview();
+                const reviewContainer = document.getElementById('overwriteReviewContainer');
+                reviewContainer.classList.add('visible');
+                reviewContainer.scrollIntoView({ behavior: 'smooth' });
+                showToast(`Audit complete: ${rows.length} rows scanned. Review and click Confirm Import.`, 'info');
+
+            } catch (err) {
+                console.error('[Full Import Review] Critical:', err);
+                showToast('❌ Audit failed: ' + err.message, 'error');
+            } finally {
+                btn.textContent = '🔍 Review & Audit CSV Import';
+                btn.disabled = false;
+            }
+        };
+
+        function renderFullImportReview() {
+            const listEl = document.getElementById('reviewList');
+            const badgeEl = document.getElementById('reviewStatsBadge');
+            const footerCountEl = document.getElementById('reviewFooterCount');
+
+            if (!listEl) return;
+
+            const total = fullImportStaging.length;
+            const acceptedCount = fullImportStaging.filter(item => item.status === 'accepted' && !item.isInvalid).length;
+            const rejectedCount = total - acceptedCount;
+
+            badgeEl.textContent = `${total} Record${total !== 1 ? 's' : ''}`;
+            footerCountEl.textContent = `Accepted: ${acceptedCount} | Excluded/Rejected: ${rejectedCount}`;
+
+            if (total === 0) {
+                listEl.innerHTML = `<div style="text-align:center;color:var(--text-secondary);padding:20px;">No rows found in CSV.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = fullImportStaging.map(item => {
+                if (item.isInvalid) {
+                    return `
+                        <div class="csv-review-item rejected">
+                            <div class="csv-review-item-info">
+                                <div class="csv-review-student-header">
+                                    <span class="csv-review-roll">Row ${item.rowNum}</span>
+                                    <span class="csv-review-name">${item.studentName}</span>
+                                </div>
+                                <div class="csv-review-missing-list">
+                                    <span style="color:var(--danger);font-weight:600;">❌ Invalid Key: ${item.invalidReason}</span>
+                                </div>
+                            </div>
+                            <div class="csv-review-item-actions">
+                                <span style="font-size:12px;color:var(--danger);font-weight:600;">STRICTLY REJECTED</span>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                const isAccepted = item.status === 'accepted';
+                const hasMissing = item.missingFields.length > 0;
+
+                let missingHtml = '';
+                if (hasMissing) {
+                    missingHtml = `
+                        <div class="csv-review-missing-list">
+                            <span>⚠️ Missing Attribute(s):</span>
+                            ${item.missingFields.map(f => `<span class="missing-tag-pill">${f}</span>`).join('')}
+                        </div>
+                    `;
+                } else {
+                    missingHtml = `
+                        <div class="csv-review-missing-list">
+                            <span style="color:var(--success);font-weight:600;">✓ All 10 attributes populated complete</span>
+                        </div>
+                    `;
+                }
+
+                return `
+                    <div class="csv-review-item ${isAccepted ? 'accepted' : 'rejected'}">
+                        <div class="csv-review-item-info">
+                            <div class="csv-review-student-header">
+                                <span class="csv-review-roll">🆔 ${item.rollNo}</span>
+                                <span class="csv-review-name">${item.studentName} (Reg: ${item.regNo})</span>
+                            </div>
+                            ${missingHtml}
+                        </div>
+                        <div class="csv-review-item-actions">
+                            <button class="btn-item-accept ${isAccepted ? 'active' : ''}" onclick="reviewToggleItem(${item.idx}, true)">
+                                ✓ Accept
+                            </button>
+                            <button class="btn-item-reject ${!isAccepted ? 'active' : ''}" onclick="reviewToggleItem(${item.idx}, false)">
+                                ✕ Reject
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        window.reviewToggleItem = (idx, accept) => {
+            const item = fullImportStaging.find(i => i.idx === idx);
+            if (!item || item.isInvalid) return;
+            item.status = accept ? 'accepted' : 'rejected';
+            renderFullImportReview();
+        };
+
+        window.reviewSetAll = (accept) => {
+            fullImportStaging.forEach(item => {
+                if (!item.isInvalid) {
+                    item.status = accept ? 'accepted' : 'rejected';
+                }
+            });
+            renderFullImportReview();
+        };
+
+        window.executeAcceptedFullImport = async () => {
+            const toImport = fullImportStaging.filter(item => item.status === 'accepted' && !item.isInvalid);
+            const rejectedList = fullImportStaging
+                .filter(item => item.status === 'rejected' || item.isInvalid)
+                .map(item => item.isInvalid
+                    ? `Row ${item.rowNum} (${item.studentName}): Strictly Rejected — ${item.invalidReason}`
+                    : `Row ${item.rowNum} (${item.studentName}): Manually Rejected by Admin`);
+
+            if (toImport.length === 0) {
+                showToast('No accepted records to import.', 'warning');
+                return;
+            }
+
+            const btn = document.getElementById('confirmImportBtn');
+            btn.textContent = '⏳ Writing to Firestore…';
+            btn.disabled = true;
+
+            const stats = { ok: 0, skipped: 0, errors: rejectedList.length, total: fullImportStaging.length };
+            const promises = [];
+
+            for (const item of toImport) {
+                promises.push(
+                    setDoc(doc(db, 'students', item.docId), item.payload)
+                        .then(() => {
+                            stats.ok++;
+                            registerAuditAlert(item.payload, item.docId);
+                        })
+                        .catch(err => {
+                            console.error(`[Full Import Write] Row ${item.rowNum} failed:`, err);
+                            stats.errors++;
+                            rejectedList.push(`Row ${item.rowNum} (${item.studentName}): Firestore write error (${err.message})`);
+                        })
+                );
+            }
+
+            try {
+                await Promise.all(promises);
+                renderResultSummary('overwriteResult', stats, rejectedList);
+                showToast(`✅ Import complete: ${stats.ok} written to Firestore, ${stats.errors} excluded/rejected.`, 'success');
+                refreshAdminUI('import');
+            } catch (err) {
+                console.error('[Full Import Write] Critical:', err);
+                showToast('❌ Write failed: ' + err.message, 'error');
+            } finally {
+                btn.textContent = '🚀 Confirm & Import Accepted Records';
+                btn.disabled = false;
+            }
+        };
+
+        /* ═══════════════════════════════════════════════════════════
+         * §11. PARTIAL MERGE CSV IMPORT  (setDoc + { merge: true })
+         *
+         * Strategy:
+         *   1. Build regNo → rollNo map index from current DB state
+         *   2. Key column strictly: regNo (no rollNo column required in CSV)
+         *   3. Look up existing document by regNo (fallback query if index misses)
+         *   4. Build sparse payload with ONLY non-empty CSV cells
+         *   5. Write via setDoc+merge — patches only specified fields,
+         *      leaving marks sub-maps and all existing profile attributes 100% intact.
+         * ═══════════════════════════════════════════════════════════ */
+        window.runMergeImport = async () => {
+            if (!mergeFile) { showToast('No file selected.', 'error'); return; }
+
+            const btn = document.getElementById('mergeImportBtn');
+            btn.textContent = '⏳ Merging…';
+            btn.disabled = true;
+
+            try {
+                const text = await readFileAsText(mergeFile);
+                const { headers, rows } = parseCSV(text);
+
+                if (!headers.includes('regNo')) {
+                    showToast('❌ CSV must contain a "regNo" column to identify records.', 'error');
+                    return;
+                }
+
+                showToast(`🔀 Parsing ${rows.length} rows… building RegNo index.`, 'info');
+                const regNoMap = await buildRegNoMap();
+
+                const NUMERIC = new Set(['cgpa', 'attendance']);
+                const stats = { ok: 0, skipped: 0, errors: 0, total: rows.length };
+                const rejectedList = [];
+                const promises = [];
+
+                for (const [i, row] of rows.entries()) {
+                    const csvRegNo = formatRegNo(row['regNo']);
+                    const studentName = row['fullName'] || 'Student';
+
+                    if (!csvRegNo) {
+                        console.warn(`[Merge Import] Row ${i + 2}: REJECTED — Missing mandatory Register Number (regNo).`);
+                        stats.errors++;
+                        rejectedList.push(`Row ${i + 2}: REJECTED — Missing mandatory Register Number (regNo)`);
+                        continue;
+                    }
+
+                    let docId = regNoMap[csvRegNo] || regNoMap[csvRegNo.toUpperCase()];
+
+                    // Fallback: If not found in regNoMap index, perform a dynamic Firestore query by regNo
+                    if (!docId) {
+                        try {
+                            const q = query(collection(db, 'students'), where('regNo', '==', csvRegNo));
+                            const snap = await getDocs(q);
+                            if (!snap.empty) {
+                                docId = snap.docs[0].id;
+                            }
+                        } catch (qErr) { }
+                    }
+
+                    if (!docId) {
+                        const reason = `No student found in database with Register Number: "${csvRegNo}"`;
+                        console.warn(`[Merge Import] Row ${i + 2} (${studentName}): REJECTED — ${reason}.`);
+                        stats.errors++;
+                        rejectedList.push(`Row ${i + 2} (${studentName}): REJECTED — ${reason}`);
+                        continue;
+                    }
+
+                    // Build sparse patch — include non-empty standard and arbitrary custom columns
+                    const patch = {};
+                    const EXCLUDE_MERGE_KEYS = new Set([
+                        'regno', 'registerno', 'reg_no', 'register_no', 'reg no',
+                        'rollno', 'roll_no', 'roll no', 'marks'
+                    ]);
+
+                    for (const col in row) {
+                        const normCol = col.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+                        if (!EXCLUDE_MERGE_KEYS.has(normCol)) {
+                            const val = String(row[col] ?? '').trim();
+                            if (val !== '') {
+                                const num = parseFloat(val);
+                                patch[col] = (NUMERIC.has(col) || (!isNaN(num) && /^-?\d+(\.\d+)?$/.test(val))) ? num : val;
+                            }
+                        }
+                    }
+
+                    if (Object.keys(patch).length === 0) {
+                        console.warn(`[Merge] Row ${i + 2} (${csvRegNo}): No patchable fields provided — skipped.`);
+                        stats.skipped++;
+                        continue;
+                    }
+
+                    promises.push(
+                        setDoc(doc(db, 'students', docId), patch, { merge: true })
+                            .then(() => {
+                                stats.ok++;
+                            })
+                            .catch(err => {
+                                console.error(`[Merge] Row ${i + 2} failed:`, err);
+                                stats.errors++;
+                                rejectedList.push(`Row ${i + 2} (${csvRegNo}): Firestore write error (${err.message})`);
+                            })
+                    );
+                }
+
+                await Promise.all(promises);
+                renderResultSummary('mergeResult', stats, rejectedList);
+                showToast(
+                    `Merge completed: ${stats.ok} patched safely, ${stats.skipped} skipped, ${stats.errors} rejected.`,
+                    stats.errors > 0 ? 'warning' : 'success'
+                );
+                refreshAdminUI('import');
+
+            } catch (err) {
+                console.error('[Merge] Critical:', err);
+                showToast('❌ Merge failed: ' + err.message, 'error');
+            } finally {
+                btn.textContent = '🔀 Execute Partial Merge';
+                btn.disabled = false;
+            }
+        };
+
+        window.toggleCustomPhaseInput = (mode, val) => {
+            if (mode === 'marks') {
+                const inp = document.getElementById('marksCustomPhaseInput');
+                if (inp) inp.style.display = (val === 'custom') ? 'block' : 'none';
+            } else if (mode === 'purge') {
+                const inp = document.getElementById('purgeCustomPhaseInput');
+                if (inp) inp.style.display = (val === 'custom') ? 'block' : 'none';
+                window.updatePurgeHint(val === 'custom' ? (inp ? inp.value : '') : val);
+            }
+        };
+
+        /* ═══════════════════════════════════════════════════════════
+         * §12. MARKS BULK INGESTION (SheetJS Matrix Excel/CSV Engine)
+         * ═══════════════════════════════════════════════════════════ */
+        window.setMarksInjectionMode = (mode) => {
+            const hiddenInp = document.getElementById('marksInjectionMode');
+            if (hiddenInp) hiddenInp.value = mode;
+
+            const btnOverride = document.getElementById('pillModeOverride');
+            const btnInsert = document.getElementById('pillModeInsert');
+
+            if (mode === 'insert') {
+                btnOverride?.classList.remove('active');
+                btnInsert?.classList.add('active');
+            } else {
+                btnInsert?.classList.remove('active');
+                btnOverride?.classList.add('active');
+            }
+        };
+
+        window.runMarksIngestion = async () => {
+            if (!marksFile) { showToast('No file selected.', 'error'); return; }
+
+            let phase = document.getElementById('marksPhaseSelect').value;
+            if (phase === 'custom') {
+                const customInp = document.getElementById('marksCustomPhaseInput')?.value.trim();
+                if (!customInp) { showToast('Please enter a custom phase name.', 'error'); return; }
+                phase = customInp.toLowerCase().replace(/[^a-z0-9_]/g, '');
+            }
+
+            if (!phase) { showToast('Select or enter a test type before ingesting.', 'error'); return; }
+
+            const injectionMode = document.getElementById('marksInjectionMode')?.value || 'override';
+
+            const btn = document.getElementById('marksIngestBtn');
+            btn.textContent = `⏳ Ingesting (${injectionMode.toUpperCase()})…`;
+            btn.disabled = true;
+
+            try {
+                const { stats, rejectedList, subjects, testType } = await parseAndUpsertMatrixExcel(
+                    marksFile, phase, injectionMode
+                );
+
+                // If Student Inspector side-drawer is currently open, refresh automatically
+                const inspectorInput = document.getElementById('inspectorInput')?.value.trim();
+                if (inspectorInput) {
+                    try { runInspector(); } catch (e) { }
+                }
+
+                renderResultSummary('marksResult', stats, rejectedList);
+                const modeLabel = injectionMode === 'insert' ? 'INSERT (Destructive Replace)' : 'OVERRIDE (Patch Merge)';
+                showToast(
+                    `✅ [${modeLabel}] ${testType.toUpperCase()} marks ingested for ${subjects.length} subjects: ${stats.ok} written, ${stats.skipped} skipped.`,
+                    stats.errors > 0 ? 'warning' : 'success'
+                );
+                refreshAdminUI('import');
+
+            } catch (err) {
+                console.error('[Marks Engine] Ingestion error:', err);
+                showToast('❌ Ingestion failed: ' + err.message, 'error');
+            } finally {
+                btn.textContent = '📥 Ingest Marks';
+                btn.disabled = false;
+            }
+        };
+
+        /* ═══════════════════════════════════════════════════════════
+         * §13. STUDENT INSPECTOR + SIDE DRAWER
+         * ═══════════════════════════════════════════════════════════ */
+        window.runInspector = async () => {
+            const input = document.getElementById('inspectorInput').value.trim();
+            if (!input) { showToast('Enter a Roll No or Reg No.', 'error'); return; }
+
+            showToast('🔍 Looking up student…', 'info');
+
+            try {
+                let rollNo, studentData;
+
+                // Heuristic: 12 consecutive digits → Reg No; otherwise → Roll No
+                if (/^\d{12}$/.test(input)) {
+                    // Reg No: field-equality query
+                    const q = query(collection(db, 'students'), where('regNo', '==', input));
+                    const snap = await getDocs(q);
+                    if (snap.empty) { showToast(`No student with Reg No: ${input}`, 'error'); return; }
+                    rollNo = snap.docs[0].id;
+                    studentData = snap.docs[0].data();
+                } else {
+                    // Roll No: direct document fetch
+                    const docSnap = await getDoc(doc(db, 'students', input.toUpperCase()));
+                    if (!docSnap.exists()) { showToast(`No student with Roll No: ${input}`, 'error'); return; }
+                    rollNo = docSnap.id;
+                    studentData = docSnap.data();
+                }
+
+                renderDrawer(rollNo, studentData);
+                openDrawer();
+
+            } catch (err) {
+                console.error('[Inspector]', err);
+                showToast('❌ Lookup failed: ' + err.message, 'error');
+            }
+        };
+
+        function openDrawer() {
+            document.getElementById('sideDrawer').classList.add('open');
+            document.getElementById('drawerOverlay').classList.add('open');
+        }
+
+        window.closeDrawer = () => {
+            document.getElementById('sideDrawer').classList.remove('open');
+            document.getElementById('drawerOverlay').classList.remove('open');
+        };
+
+        function isFailedScore(phase, score) {
+            if (score === undefined || score === null || score === '' || isNaN(score)) return false;
+            const p = String(phase).toLowerCase();
+            const num = parseFloat(score);
+            if (p === 'ct1' || p === 'ct2') return num < 15;
+            if (p === 'cat1' || p === 'cat2') return num < 30;
+            return false;
+        }
+
+        /**
+         * Renders the drawer body with full personal profile + inline-editable marks table.
+         */
+        function renderDrawer(rollNo, data) {
+            const PHASE_ORDER = ['ct1', 'cat1', 'as1', 'ct2', 'cat2', 'as2', 'total'];
+            const PHASE_LABELS = {
+                ct1: 'CT1', cat1: 'CAT1', as1: 'AS1',
+                ct2: 'CT2', cat2: 'CAT2', as2: 'AS2', total: 'TOTAL'
+            };
+            const marks = data.marks || {};
+            const cleanRegNo = formatRegNo(data.regNo);
+
+            let marksHtml = '';
+            const processedKeys = new Set();
+
+            for (const phase of PHASE_ORDER) {
+                const phaseKey = Object.keys(marks).find(k => k.toLowerCase() === phase.toLowerCase());
+                if (!phaseKey) continue;
+                processedKeys.add(phaseKey);
+
+                const phaseData = marks[phaseKey];
+                if (!phaseData || typeof phaseData !== 'object') continue;
+                const entries = Object.entries(phaseData);
+                if (entries.length === 0) continue;
+
+                marksHtml += `
+                <div class="inspector-phase-block">
+                    <span class="inspector-phase-label phase-badge phase-${phase.toLowerCase()}">
+                        ${PHASE_LABELS[phase.toLowerCase()] || phase.toUpperCase()}
+                    </span>
+                    <table class="inspector-table" style="margin-top:10px;">
+                        <thead><tr><th>Subject</th><th>Score</th></tr></thead>
+                        <tbody>
+                            ${entries.map(([subj, score]) => {
+                    const safeId = safeKey(phaseKey, subj);
+                    const failClass = isFailedScore(phaseKey, score) ? 'score-fail' : '';
+                    return `
+                                    <tr>
+                                        <td>${subj}</td>
+                                        <td>
+                                            <div class="score-edit-cell" id="cell-${safeId}">
+                                                <span class="score-display-val ${failClass}">${score}</span>
+                                                <button class="edit-score-btn" title="Edit score"
+                                                    onclick="editScore('${phaseKey}','${subj}','${score}','${rollNo}')">✏</button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                `;
+                }).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+            }
+
+            // Render any remaining phase maps or direct subject scores found in marks
+            for (const [key, val] of Object.entries(marks)) {
+                if (processedKeys.has(key)) continue;
+
+                if (typeof val === 'object' && val !== null) {
+                    const entries = Object.entries(val);
+                    if (entries.length === 0) continue;
+                    const customPhaseLabel = String(key).replace(/([a-zA-Z])(\d)/g, '$1 $2').replace(/(\d)([a-zA-Z])/g, '$1 $2').replace(/[-_]/g, ' ').toUpperCase().trim();
+                    marksHtml += `
+                    <div class="inspector-phase-block">
+                        <span class="inspector-phase-label phase-badge phase-custom">${customPhaseLabel}</span>
+                        <table class="inspector-table" style="margin-top:10px;">
+                            <thead><tr><th>Subject</th><th>Score</th></tr></thead>
+                            <tbody>
+                                ${entries.map(([subj, score]) => {
+                        const safeId = safeKey(key, subj);
+                        const failClass = isFailedScore(key, score) ? 'score-fail' : '';
+                        return `
+                                        <tr>
+                                            <td>${subj}</td>
+                                            <td>
+                                                <div class="score-edit-cell" id="cell-${safeId}">
+                                                    <span class="score-display-val ${failClass}">${score}</span>
+                                                    <button class="edit-score-btn" title="Edit score"
+                                                        onclick="editScore('${key}','${subj}','${score}','${rollNo}')">✏</button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    `;
+                    }).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+                } else if (typeof val === 'number') {
+                    const failClass = isFailedScore(key, val) ? 'score-fail' : '';
+                    marksHtml += `
+                    <div class="inspector-phase-block">
+                        <table class="inspector-table" style="margin-top:10px;">
+                            <thead><tr><th>Subject</th><th>Score</th></tr></thead>
+                            <tbody>
+                                <tr><td>${key}</td><td class="score-cell ${failClass}">${val}</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                `;
+                }
+            }
+
+            if (!marksHtml) {
+                marksHtml = `<p style="color:var(--text-secondary);font-size:13px;padding:10px 0;">
+                No evaluation marks published for this student yet.
+            </p>`;
+            }
+
+            const FIXED_DRAWER_KEYS = new Set([
+                'rollNo', 'regNo', 'fullName', 'batch', 'dob', 'cgpa', 'attendance',
+                'accommodation', 'address', 'parentName', 'parentNumber', 'phoneNumber',
+                'photoUrl', 'marks'
+            ]);
+            let drawerCustomAttrs = '';
+            for (const [k, v] of Object.entries(data)) {
+                if (!FIXED_DRAWER_KEYS.has(k) && v !== undefined && v !== null && String(v).trim() !== '') {
+                    const fmtLabel = k.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[-_]/g, ' ').split(' ').filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+                    drawerCustomAttrs += `✨ ${fmtLabel}: <strong>${v}</strong><br>`;
+                }
+            }
+
+            const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(data.fullName || rollNo)}&background=6c5ce7&color=fff&size=128`;
+            const avatarUrl = (data.photoUrl && data.photoUrl.trim()) ? data.photoUrl.trim() : fallbackAvatar;
+
+            document.getElementById('drawerBody').innerHTML = `
+            <div class="drawer-student-summary" style="display:flex;gap:18px;align-items:flex-start;">
+                <div style="flex-shrink:0;">
+                    <img src="${avatarUrl}" alt="${data.fullName || rollNo}" 
+                         onerror="this.onerror=null;this.src='${fallbackAvatar}';"
+                         style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:2px solid var(--accent-hover);box-shadow:0 4px 14px rgba(0,0,0,0.3);background:rgba(255,255,255,0.05);">
+                </div>
+                <div style="flex:1;">
+                    <h4 style="margin:0 0 8px 0;font-size:18px;color:#fff;">${data.fullName || '—'}</h4>
+                    <p style="line-height:1.8;margin:0;">
+                        🆔 Roll No: <strong>${rollNo}</strong><br>
+                        🎓 Reg No:  <strong>${cleanRegNo || '—'}</strong><br>
+                        📆 Batch:   <strong>${data.batch || '—'}</strong><br>
+                        📅 DOB: <strong>${data.dob ? normalizeDate(data.dob) : '—'}</strong><br>
+                        📊 CGPA: <strong>${data.cgpa ?? '—'}</strong>
+                        &nbsp;|&nbsp;
+                        📈 Attendance: <strong>${data.attendance != null ? data.attendance + '%' : '—'}</strong><br>
+                        🏠 Accommodation: <strong>${data.accommodation || '—'}</strong><br>
+                        📞 Student Phone: <strong>${data.phoneNumber || '—'}</strong><br>
+                        👨 Parent: <strong>${data.parentName || '—'} (${data.parentNumber || '—'})</strong><br>
+                        📍 Address: <strong>${data.address || '—'}</strong><br>
+                        ${drawerCustomAttrs}
+                    </p>
+                </div>
+            </div>
+            <div class="drawer-marks-section">
+                <h4>Academic Evaluation Marks</h4>
+                ${marksHtml}
+            </div>
+        `;
+        }
+
+        /** Direct inspector opener when clicking any row in the View All table */
+        window.inspectStudentByRoll = async (rollNo) => {
+            try {
+                const docSnap = await getDoc(doc(db, 'students', rollNo));
+                if (!docSnap.exists()) {
+                    showToast(`No record found for Roll No: ${rollNo}`, 'error');
+                    return;
+                }
+                renderDrawer(docSnap.id, docSnap.data());
+                openDrawer();
+            } catch (err) {
+                console.error('[Inspector]', err);
+                showToast('❌ Failed to open student profile: ' + err.message, 'error');
+            }
+        };
+
+        /** Generates a DOM-safe ID string from phase + subject */
+        function safeKey(phase, subject) {
+            return `${phase}-${subject.replace(/[^a-zA-Z0-9]/g, '_')}`;
+        }
+
+        /* ═══════════════════════════════════════════════════════════
+         * §14. INLINE SCORE EDITOR (Inspector)
+         * ═══════════════════════════════════════════════════════════ */
+        window.editScore = (phase, subject, currentVal, rollNo) => {
+            const cellId = `cell-${safeKey(phase, subject)}`;
+            const cell = document.getElementById(cellId);
+            if (!cell) return;
+
+            cell.innerHTML = `
+            <input class="score-inline-input" type="number"
+                   id="editIn-${safeKey(phase, subject)}"
+                   value="${currentVal}" min="0" max="200" step="0.5">
+            <button class="score-save-btn"   title="Save"   onclick="saveScore('${phase}','${subject}','${rollNo}')">✅</button>
+            <button class="score-cancel-btn" title="Cancel" onclick="cancelEdit('${phase}','${subject}','${currentVal}','${rollNo}')">✕</button>
+        `;
+            document.getElementById(`editIn-${safeKey(phase, subject)}`).focus();
+        };
+
+        window.saveScore = async (phase, subject, rollNo) => {
+            const inputEl = document.getElementById(`editIn-${safeKey(phase, subject)}`);
+            const newVal = parseFloat(inputEl.value);
+
+            if (isNaN(newVal) || newVal < 0) {
+                showToast('Invalid score — must be a positive number.', 'error');
                 return;
             }
 
             try {
-                if (type === 'create') {
-                    // Collect all fields
-                    const ref = doc(db, "students", roll);
-                    const checkSnap = await getDoc(ref);
-                    
-                    if (checkSnap.exists()) {
-                        alert(`Error: A student with Roll No "${roll}" already exists! Data overlap blocked.`);
-                        return; // Stops execution immediately so old data is NOT overwritten
-                    }
-                    const data = {
-                        accommodation: document.getElementById('accommodation').value,
-                        address: document.getElementById('address').value,
-                        attendance: parseFloat(document.getElementById('attendance').value) || 0,
-                        cgpa: parseFloat(document.getElementById('cgpa').value) || 0,
-                        dob: document.getElementById('dob').value,
-                        fullName: document.getElementById('fullName').value,
-                        parentName: document.getElementById('parentName').value,
-                        parentNumber: document.getElementById('parentNumber').value,
-                        phoneNumber: document.getElementById('phoneNumber').value,
-                        photoUrl: document.getElementById('photoUrl').value,
-                        regNo: document.getElementById('regNo').value
-                    };
-
-                    if (data.regNo.length !== 12 || isNaN(data.regNo)) {
-                        alert("Error: REG must be 12 digits");
-                        return;
-                    }
-                    if (data.cgpa < 0 || data.cgpa > 10 || isNaN(data.cgpa)) {
-                        alert("Error: CGPA range is 0 to 10");
-                        return;
-                    }
-                    if (data.attendance < 0 || data.attendance > 100 || isNaN(data.attendance)) {
-                        alert("Error: Attendance range is 0 to 100");
-                        return;
-                    }
-                    if (data.accommodation !== 'Dayscholar' && data.accommodation !== 'Hosteler') {
-                        alert("Error: Accomodation is Either Dayscholar and Hosteler");
-                        return;
-                    }
-                    if (data.phoneNumber.length !== 10 || isNaN(data.phoneNumber)) {
-                        alert("Error: phone number must be 10 digits");
-                        return;
-                    }
-                    if (data.parentNumber.length !== 10 || isNaN(data.parentNumber)) {
-                        alert("Error: parent number must be 10 digits");
-                        return;
-                    }
-                    
-                    // Send to Firestore
-                    await setDoc(doc(db, "students", roll), data);
-                    window.clearFormFields();
-                    alert("Success: Student record created!");
-                } 
-                else if (type === 'update') {
-                    const updateData = {};
-                    const fields = ['fullName', 'regNo', 'dob', 'cgpa', 'attendance', 'accommodation', 'address', 'parentName', 'parentNumber', 'phoneNumber', 'photoUrl'];
-                    
-                    fields.forEach(f => {
-                        let val = document.getElementById(f).value;
-                        if (val !== "") {
-                            updateData[f] = (f === 'cgpa' || f === 'attendance') ? parseFloat(val) : val;
-                        }
-                    });
-
-                    if (updateData.regNo !== undefined && (updateData.regNo.length !== 12 || isNaN(updateData.regNo))) {
-                        alert("Error: REG must be 12 digits");
-                        return;
-                    }
-                    if (updateData.cgpa !== undefined && (updateData.cgpa < 0 || updateData.cgpa > 10 || isNaN(updateData.cgpa))) {
-                        alert("Error: CGPA range is 0 to 10");
-                        return;
-                    }
-                    if (updateData.attendance !== undefined && (updateData.attendance < 0 || updateData.attendance > 100 || isNaN(updateData.attendance))) {
-                        alert("Error: Attendance range is 0 to 100");
-                        return;
-                    }
-                    if (updateData.accommodation !== undefined && updateData.accommodation !== 'Dayscholar' && updateData.accommodation !== 'Hosteler') {
-                        alert("Error: Accomodation is Either Dayscholar and Hosteler");
-                        return;
-                    }
-                    if (updateData.phoneNumber !== undefined && (updateData.phoneNumber.length !== 10 || isNaN(updateData.phoneNumber))) {
-                        alert("Error: phone number must be 10 digits");
-                        return;
-                    }
-                    if (updateData.parentNumber !== undefined && (updateData.parentNumber.length !== 10 || isNaN(updateData.parentNumber))) {
-                        alert("Error: parent number must be 10 digits");
-                        return;
-                    }
-
-                    await updateDoc(doc(db, "students", roll), updateData);
-                    window.clearFormFields();
-                    alert("Success: Record updated!");
-                }
-                else if (type === 'delete') {
-                    const dob = document.getElementById('delDob').value;
-                    const ref = doc(db, "students", roll);
-                    const snap = await getDoc(ref);
-                    
-                    if(snap.exists() && snap.data().dob === dob) {
-                        await deleteDoc(ref);
-                        window.clearFormFields();
-                        alert("Success: Record deleted!");
-                    } else {
-                        alert("Error: Verification failed. Check Roll No and DOB.");
-                    }
-                }
-            } catch (error) {
-                console.error("Firebase Error: ", error);
-                alert("Error: " + error.message);
-            }
-        };
-        // UPDATED: Completely clears the workspace area container on success
-        window.clearFormFields = () => {
-            const area = document.getElementById('actionArea');
-            if (area) {
-                // This completely wipes out the active form tracks and elements from the layout
-                area.innerHTML = ''; 
-            }
-        };
-
-
-        window.logout = () => {
-            const auth = getAuth();
-            signOut(auth).then(() => {
-                // Reload the page to reset the state back to the login screen
-                location.reload();
-            }).catch((error) => {
-                alert("Logout failed: " + error.message);
-            });
-        };
-        // CRUD UI GENERATOR
-        window.showAction = (type) => {
-            const area = document.getElementById('actionArea');
-            if (type === 'create' || type === 'update') {
-                area.innerHTML = `<h3>${type.toUpperCase()} STUDENT</h3>
-                    <div class="form-grid">
-                        <input id="rollNo" placeholder="Roll No">
-                        <input id="fullName" placeholder="Full Name">
-                        <input id="regNo" placeholder="Reg No">
-                        <input id="dob" type="date">
-                        <input id="cgpa" placeholder="CGPA" type="number">
-                        <input id="attendance" placeholder="Attendance" type="number">
-                        <select id="accommodation">
-                            <option value="" disabled selected hidden>Accommodation</option>
-                            <option value="Dayscholar">Dayscholar</option>
-                            <option value="Hosteler">Hosteler</option>
-                        </select>
-                        <input id="address" placeholder="Address">
-                        <input id="parentName" placeholder="Parent Name">
-                        <input id="parentNumber" placeholder="Parent Number">
-                        <input id="phoneNumber" placeholder="Phone Number">
-                        <input id="photoUrl" placeholder="Photo URL">
-                    </div>
-                    <button class="btn" onclick="commit('${type}')">COMMIT ${type.toUpperCase()}</button>`;
-            } else if (type === 'read') {
-                area.innerHTML = `<table id="studentTable"><thead><tr><th>Roll No</th><th>Name</th></tr></thead><tbody></tbody></table>`;
-                getDocs(collection(db, "students")).then(snap => {
-                    snap.forEach(doc => {
-                        document.querySelector('#studentTable tbody').innerHTML += `<tr><td>${doc.id}</td><td>${doc.data().fullName}</td></tr>`;
-                    });
+                // Use Firestore dot-notation to surgically update a single nested field
+                await updateDoc(doc(db, 'students', rollNo), {
+                    [`marks.${phase}.${subject}`]: newVal
                 });
-            } else if (type === 'delete') {
-                area.innerHTML = `<h3>DELETE RECORD</h3>
-                    <div class="form-grid">
-                        <input id="delRoll" placeholder="Roll No">
-                        <input id="delDob" placeholder="DOB (YYYY-MM-DD)">
-                    </div>
-                    <button class="btn" onclick="commit('delete')">DELETE RECORD</button>`;
+
+                // Sync update to localStorage as well
+                try {
+                    const raw = localStorage.getItem('studentMarksDB');
+                    if (raw) {
+                        const dbMap = JSON.parse(raw);
+                        if (!dbMap[rollNo]) dbMap[rollNo] = {};
+                        if (!dbMap[rollNo][phase]) dbMap[rollNo][phase] = {};
+                        dbMap[rollNo][phase][subject] = newVal;
+                        localStorage.setItem('studentMarksDB', JSON.stringify(dbMap));
+                    }
+                } catch (e) { }
+
+                showToast(`✅ ${subject} ${phase.toUpperCase()} updated → ${newVal}`, 'success');
+
+                // Re-render the cell in display mode with the new value
+                const cell = document.getElementById(`cell-${safeKey(phase, subject)}`);
+                cell.innerHTML = `
+                <span class="score-display-val">${newVal}</span>
+                <button class="edit-score-btn" title="Edit"
+                    onclick="editScore('${phase}','${subject}','${newVal}','${rollNo}')">✏</button>
+            `;
+            } catch (err) {
+                console.error('[Inspector] Save error:', err);
+                showToast('❌ Save failed: ' + err.message, 'error');
             }
         };
+
+        window.cancelEdit = (phase, subject, originalVal, rollNo) => {
+            const cell = document.getElementById(`cell-${safeKey(phase, subject)}`);
+            cell.innerHTML = `
+            <span class="score-display-val">${originalVal}</span>
+            <button class="edit-score-btn" title="Edit"
+                onclick="editScore('${phase}','${subject}','${originalVal}','${rollNo}')">✏</button>
+        `;
+        };
+
+        /* ═══════════════════════════════════════════════════════════
+         * §15. FIELD VALIDATION (shared by manual CRUD)
+         * ═══════════════════════════════════════════════════════════ */
+        function validateFields(data, isUpdate = false) {
+            const isEmpty = (v) => v === undefined || String(v).trim() === '';
+            if (!isUpdate) {
+                if (isEmpty(data.rollNo)) return 'Roll No is required.';
+                if (isEmpty(data.regNo)) return 'Register No is required.';
+                if (isEmpty(data.fullName)) return 'Full Name is required.';
+                if (isEmpty(data.dob)) return 'Date of Birth is required.';
+            }
+            if (!isEmpty(data.regNo) && (String(data.regNo).length !== 12 || isNaN(data.regNo)))
+                return 'Register No must be exactly 12 digits.';
+            if (!isEmpty(data.cgpa) && (isNaN(data.cgpa) || data.cgpa < 0 || data.cgpa > 10))
+                return 'CGPA must be between 0 and 10.';
+            if (!isEmpty(data.attendance) && (isNaN(data.attendance) || data.attendance < 0 || data.attendance > 100))
+                return 'Attendance must be between 0 and 100.';
+            if (!isEmpty(data.accommodation) && data.accommodation !== 'Dayscholar' && data.accommodation !== 'Hosteler')
+                return 'Accommodation must be "Dayscholar" or "Hosteler".';
+            if (!isEmpty(data.phoneNumber) && (String(data.phoneNumber).length !== 10 || isNaN(data.phoneNumber)))
+                return 'Student phone must be exactly 10 digits.';
+            if (!isEmpty(data.parentNumber) && (String(data.parentNumber).length !== 10 || isNaN(data.parentNumber)))
+                return 'Parent phone must be exactly 10 digits.';
+            return null; // Validation passed
+        }
+
+        /* ─────────────────────────────────────────────────────────
+         * MANUAL CRUD: READ / SEARCH STUDENT RECORD
+         * Searches by either Roll No (24AD010) or 12-digit Reg No (311124243035).
+         * ───────────────────────────────────────────────────────── */
+        window.manualReadStudent = async () => {
+            const rawInput = document.getElementById('manualReadInput').value.trim();
+            if (!rawInput) {
+                showToast('Please enter a Roll No or Register No to search.', 'error');
+                return;
+            }
+
+            const resultContainer = document.getElementById('manualReadResult');
+            resultContainer.style.display = 'block';
+            resultContainer.innerHTML = '<p style="color:var(--text-secondary);padding:10px 0;">⏳ Searching student record…</p>';
+
+            try {
+                let rollNo = rawInput.toUpperCase();
+                let docSnap = null;
+
+                // If input is 12 digits or scientific notation, resolve via RegNo
+                if (/^\d{12}$/.test(rawInput) || /[eE]\+?/.test(rawInput)) {
+                    const fmtReg = formatRegNo(rawInput);
+                    const regMap = await buildRegNoMap();
+                    const resolvedId = regMap[rawInput] || regMap[rawInput.toUpperCase()] || regMap[fmtReg];
+                    if (resolvedId) {
+                        rollNo = resolvedId;
+                        docSnap = await getDoc(doc(db, 'students', rollNo));
+                    } else {
+                        // Direct Firestore query fallback by regNo
+                        const q = query(collection(db, 'students'), where('regNo', '==', fmtReg));
+                        const qSnap = await getDocs(q);
+                        if (!qSnap.empty) {
+                            docSnap = qSnap.docs[0];
+                            rollNo = docSnap.id;
+                        }
+                    }
+                } else {
+                    // Direct Roll No lookup
+                    docSnap = await getDoc(doc(db, 'students', rollNo));
+                }
+
+                if (!docSnap || !docSnap.exists()) {
+                    resultContainer.innerHTML = `
+                        <div class="result-rejected-list" style="margin:0;">
+                            <strong>❌ Student Not Found:</strong> No record matching "${rawInput}" exists in the database.
+                        </div>
+                    `;
+                    showToast(`No student found matching: ${rawInput}`, 'error');
+                    return;
+                }
+
+                const data = docSnap.data();
+                const cleanRegNo = formatRegNo(data.regNo);
+                const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(data.fullName || rollNo)}&background=6c5ce7&color=fff&size=128`;
+                const avatarUrl = (data.photoUrl && data.photoUrl.trim()) ? data.photoUrl.trim() : fallbackAvatar;
+
+                resultContainer.innerHTML = `
+                    <div class="glass-panel" style="padding:20px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid var(--glass-border);">
+                        <div style="display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap;">
+                            <img src="${avatarUrl}" alt="${data.fullName || rollNo}"
+                                 onerror="this.onerror=null;this.src='${fallbackAvatar}';"
+                                 style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:2px solid var(--accent-hover);box-shadow:0 4px 14px rgba(0,0,0,0.3);">
+                            <div style="flex:1;min-width:260px;">
+                                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap;">
+                                    <h3 style="margin:0;font-size:18px;color:#fff;">${data.fullName || '—'}</h3>
+                                    <button class="btn btn-sm" onclick="inspectStudentByRoll('${rollNo}')" style="padding:4px 10px;font-size:12px;">🔍 Inspect Full Record &amp; Marks</button>
+                                </div>
+                                <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:8px;font-size:13px;color:var(--text-secondary);">
+                                    <div>🆔 Roll No: <strong style="color:#fff;">${rollNo}</strong></div>
+                                    <div>🎓 Reg No: <strong style="color:#fff;">${cleanRegNo || '—'}</strong></div>
+                                    <div>📆 Batch: <strong style="color:#fff;">${data.batch || '—'}</strong></div>
+                                    <div>📅 DOB: <strong style="color:#fff;">${data.dob ? normalizeDate(data.dob) : '—'}</strong></div>
+                                    <div>📊 CGPA: <strong style="color:var(--success);">${data.cgpa ?? '—'}</strong></div>
+                                    <div>📈 Attendance: <strong style="color:var(--success);">${data.attendance != null ? data.attendance + '%' : '—'}</strong></div>
+                                    <div>🏠 Accommodation: <strong style="color:#fff;">${data.accommodation || '—'}</strong></div>
+                                    <div>📞 Phone: <strong style="color:#fff;">${data.phoneNumber || '—'}</strong></div>
+                                    <div>👨 Parent: <strong style="color:#fff;">${data.parentName || '—'} (${data.parentNumber || '—'})</strong></div>
+                                    <div>📍 Address: <strong style="color:#fff;">${data.address || '—'}</strong></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                showToast(`✅ Record found for Roll No: ${rollNo}`, 'success');
+
+            } catch (err) {
+                console.error('[Manual Read]', err);
+                resultContainer.innerHTML = `<p style="color:var(--danger);padding:10px 0;">❌ Read error: ${err.message}</p>`;
+                showToast('❌ Search failed: ' + err.message, 'error');
+            }
+        };
+
+        /* ─────────────────────────────────────────────────────────
+         * Utility: Automatic Input Reset & Live List Refresher
+         * Automatically clears form inputs and reloads live student data
+         * whenever data is created, updated, or deleted.
+         * ───────────────────────────────────────────────────────── */
+        function refreshAdminUI(actionType) {
+            // 1. Reset Create Form Inputs
+            if (actionType === 'create' || actionType === 'all') {
+                ['m_rollNo', 'm_fullName', 'm_regNo', 'm_batch', 'm_dob', 'm_cgpa', 'm_attendance',
+                    'm_address', 'm_parentName', 'm_parentNumber', 'm_phoneNumber', 'm_photoUrl']
+                    .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+                const mAcc = document.getElementById('m_accommodation');
+                if (mAcc) mAcc.selectedIndex = 0;
+                const mDept = document.getElementById('m_department');
+                if (mDept) mDept.selectedIndex = 0;
+            }
+
+            // 2. Reset Update Form Inputs
+            if (actionType === 'update' || actionType === 'all') {
+                ['u_rollNo', 'u_fullName', 'u_regNo', 'u_batch', 'u_dob', 'u_cgpa', 'u_attendance',
+                    'u_address', 'u_parentName', 'u_parentNumber', 'u_phoneNumber', 'u_photoUrl']
+                    .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+                const uAcc = document.getElementById('u_accommodation');
+                if (uAcc) uAcc.selectedIndex = 0;
+                const uDept = document.getElementById('u_department');
+                if (uDept) uDept.selectedIndex = 0;
+            }
+
+            // 3. Reset Delete Form Inputs
+            if (actionType === 'delete' || actionType === 'all') {
+                ['del_rollNo', 'del_dob', 'dz_rollNo', 'dz_dob', 'bulkDeleteConfirmInput']
+                    .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+                const strictTx = document.getElementById('bulkDeleteStrictTx');
+                if (strictTx) strictTx.checked = false;
+                const bulkRes = document.getElementById('bulkDeleteResult');
+                if (bulkRes) { bulkRes.style.display = 'none'; bulkRes.innerHTML = ''; }
+            }
+
+            // 4. Reset File Import Controls & Pre-Ingestion Audit Container
+            if (actionType === 'import' || actionType === 'delete' || actionType === 'create' || actionType === 'update' || actionType === 'all') {
+                ['overwriteFileInput', 'mergeFileInput', 'marksFileInput', 'bulkDeleteFileInput']
+                    .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+                ['overwriteFileName', 'mergeFileName', 'marksFileName', 'bulkDeleteFileName']
+                    .forEach(id => { const el = document.getElementById(id); if (el) el.textContent = ''; });
+                ['overwriteImportBtn', 'mergeImportBtn', 'marksIngestBtn', 'bulkDeleteBtn']
+                    .forEach(id => { const el = document.getElementById(id); if (el) el.disabled = true; });
+                bulkDeleteFile = null;
+
+                // Clear and hide Pre-Ingestion Audit panel
+                const reviewContainer = document.getElementById('overwriteReviewContainer');
+                if (reviewContainer) {
+                    reviewContainer.style.display = 'none';
+                    const reviewList = document.getElementById('reviewList');
+                    if (reviewList) reviewList.innerHTML = '';
+                    const reviewFooter = document.getElementById('reviewFooterCount');
+                    if (reviewFooter) reviewFooter.textContent = 'Accepted: 0 | Rejected: 0';
+                }
+                fullImportStaging = [];
+                overwriteFile = null;
+                mergeFile = null;
+                marksFile = null;
+                if (typeof window.setMarksInjectionMode === 'function') window.setMarksInjectionMode('override');
+                delete currentFiles['bulkDelete'];
+
+                // Reset dropzone visual styling and text hints
+                ['overwriteDropZone', 'mergeDropZone', 'marksDropZone', 'bulkDeleteDropZone'].forEach(id => {
+                    const dz = document.getElementById(id);
+                    if (dz) {
+                        dz.classList.remove('has-file');
+                        const label = dz.querySelector('.csv-drop-label');
+                        if (label) {
+                            if (id === 'bulkDeleteDropZone') label.textContent = 'Drop CSV or Excel (.xlsx, .xls) file here to bulk delete';
+                            else if (id === 'marksDropZone') label.textContent = 'Drop Excel (.xlsx, .xls) or CSV file here or click to browse';
+                            else label.textContent = 'Drop CSV file here or click to browse';
+                        }
+                    }
+                });
+
+                // Clear Read Student Search result card if open
+                const readRes = document.getElementById('manualReadResult');
+                if (readRes) { readRes.style.display = 'none'; readRes.innerHTML = ''; }
+                const readInp = document.getElementById('manualReadInput');
+                if (readInp) readInp.value = '';
+            }
+
+            // 5. Refresh live table if "View All" table is loaded
+            const tbody = document.getElementById('allStudentsBody');
+            if (tbody && tbody.children.length > 0 && !tbody.innerText.includes('Click "Refresh List"')) {
+                loadAllStudents();
+            }
+        }
+
+        // ── CREATE ─────────────────────────────────────────────────
+        window.manualCreate = async () => {
+            const deptVal = document.getElementById('m_department')?.value;
+            const d = {
+                rollNo: document.getElementById('m_rollNo').value.trim().toUpperCase(),
+                regNo: document.getElementById('m_regNo').value.trim(),
+                fullName: document.getElementById('m_fullName').value.trim(),
+                department: normalizeDepartment(deptVal),
+                batch: document.getElementById('m_batch').value.trim(),
+                dob: document.getElementById('m_dob').value,
+                cgpa: parseFloat(document.getElementById('m_cgpa').value) || 0,
+                attendance: parseFloat(document.getElementById('m_attendance').value) || 0,
+                accommodation: document.getElementById('m_accommodation').value,
+                address: document.getElementById('m_address').value.trim(),
+                parentName: document.getElementById('m_parentName').value.trim(),
+                parentNumber: document.getElementById('m_parentNumber').value.trim(),
+                phoneNumber: document.getElementById('m_phoneNumber').value.trim(),
+                photoUrl: document.getElementById('m_photoUrl').value.trim(),
+            };
+
+            const err = validateFields(d);
+            if (err) { showToast('❌ ' + err, 'error'); return; }
+            if (!deptVal) { showToast('❌ Department is required.', 'error'); return; }
+
+            try {
+                const ref = doc(db, 'students', d.rollNo);
+                if ((await getDoc(ref)).exists()) {
+                    showToast(`❌ Roll No "${d.rollNo}" already exists. Use Update instead.`, 'error');
+                    return;
+                }
+                const { rollNo, ...payload } = d; // rollNo is the doc ID, not stored in payload
+                await setDoc(ref, payload);
+                registerAuditAlert(d, d.rollNo);
+                showToast(`✅ Student "${d.fullName}" (${d.rollNo}) created.`, 'success');
+                refreshAdminUI('create');
+            } catch (err) {
+                console.error('[Create]', err);
+                showToast('❌ Create failed: ' + err.message, 'error');
+            }
+        };
+
+        // ── UPDATE ─────────────────────────────────────────────────
+        window.manualUpdate = async () => {
+            const rollNo = document.getElementById('u_rollNo').value.trim().toUpperCase();
+            if (!rollNo) { showToast('Roll No is required for update.', 'error'); return; }
+
+            const NUMERIC = new Set(['cgpa', 'attendance']);
+            const fieldMap = {
+                regNo: 'u_regNo', fullName: 'u_fullName', department: 'u_department', batch: 'u_batch', dob: 'u_dob',
+                cgpa: 'u_cgpa', attendance: 'u_attendance', accommodation: 'u_accommodation',
+                address: 'u_address', parentName: 'u_parentName',
+                parentNumber: 'u_parentNumber', phoneNumber: 'u_phoneNumber', photoUrl: 'u_photoUrl'
+            };
+
+            const patch = {};
+            for (const [field, inputId] of Object.entries(fieldMap)) {
+                const el = document.getElementById(inputId);
+                const val = el ? el.value : '';
+                if (val && String(val).trim()) {
+                    if (field === 'department') {
+                        patch[field] = normalizeDepartment(val.trim());
+                    } else {
+                        patch[field] = NUMERIC.has(field) ? parseFloat(val) : String(val).trim();
+                    }
+                }
+            }
+
+            if (!Object.keys(patch).length) {
+                showToast('Fill in at least one field to update.', 'error');
+                return;
+            }
+
+            const err = validateFields(patch, true);
+            if (err) { showToast('❌ ' + err, 'error'); return; }
+
+            try {
+                await updateDoc(doc(db, 'students', rollNo), patch);
+                showToast(`✅ Record "${rollNo}" updated successfully.`, 'success');
+                refreshAdminUI('update');
+            } catch (err) {
+                console.error('[Update]', err);
+                showToast('❌ Update failed: ' + err.message, 'error');
+            }
+        };
+
+        // ── DELETE (manual form) ────────────────────────────────────
+        window.manualDelete = async () => {
+            const rollNo = document.getElementById('del_rollNo').value.trim().toUpperCase();
+            const dob = document.getElementById('del_dob').value;
+
+            if (!rollNo || !dob) {
+                showToast('Both Roll No and DOB are required to delete a record.', 'error');
+                return;
+            }
+
+            try {
+                const ref = doc(db, 'students', rollNo);
+                const snap = await getDoc(ref);
+
+                if (!snap.exists()) { showToast(`❌ Roll No "${rollNo}" not found.`, 'error'); return; }
+                if (!areDatesMatching(dob, snap.data().dob)) { showToast('❌ DOB verification failed.', 'error'); return; }
+
+                await deleteDoc(ref);
+                showToast(`✅ Student "${rollNo}" deleted.`, 'success');
+                refreshAdminUI('delete');
+            } catch (err) {
+                console.error('[Delete]', err);
+                showToast('❌ Delete failed: ' + err.message, 'error');
+            }
+        };
+
+        /* ═══════════════════════════════════════════════════════════
+         * §17. VIEW ALL STUDENTS
+         * Loads all records from Firestore and sorts ascending by regNo.
+         * ═══════════════════════════════════════════════════════════ */
+        function populateBatchFilter(batches) {
+            const batchSel = document.getElementById('filterBatch');
+            if (!batchSel) return;
+            const currentVal = batchSel.value;
+            let optionsHtml = '<option value="ALL">All Batches</option>';
+            batches.forEach(b => {
+                optionsHtml += `<option value="${b}">${b}</option>`;
+            });
+            batchSel.innerHTML = optionsHtml;
+            if (batches.includes(currentVal)) {
+                batchSel.value = currentVal;
+            } else {
+                batchSel.value = 'ALL';
+            }
+        }
+
+        window.applyStudentFilters = () => {
+            const tbody = document.getElementById('allStudentsBody');
+            if (!tbody) return;
+
+            const deptFilter = document.getElementById('filterDepartment')?.value || 'ALL';
+            const batchFilter = document.getElementById('filterBatch')?.value || 'ALL';
+
+            if (!Array.isArray(allStudentsCache) || allStudentsCache.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:30px;">No student records loaded. Click "Refresh List".</td></tr>`;
+                return;
+            }
+
+            const filtered = allStudentsCache.filter(s => {
+                const sDept = normalizeDepartment(s.department || s.dept || 'AI&DS');
+                const matchDept = (deptFilter === 'ALL' || sDept === deptFilter);
+                const sBatch = s.batch ? String(s.batch).trim() : '';
+                const matchBatch = (batchFilter === 'ALL' || sBatch === batchFilter);
+                return matchDept && matchBatch;
+            });
+
+            if (filtered.length === 0) {
+                const criteriaParts = [];
+                if (deptFilter !== 'ALL') criteriaParts.push(`Department: ${deptFilter}`);
+                if (batchFilter !== 'ALL') criteriaParts.push(`Batch: ${batchFilter}`);
+                const criteriaText = criteriaParts.join(' & ') || 'selected filters';
+                tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:30px;">No students match the criteria (${criteriaText}).</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(s => {
+                const dept = normalizeDepartment(s.department || s.dept || 'AI&DS');
+                const badgeClass = dept.toLowerCase().replace(/[^a-z0-9]/g, '');
+                return `
+                    <tr style="cursor:pointer;" title="Click to inspect full details for ${s.id}" onclick="inspectStudentByRoll('${s.id}')">
+                        <td><strong>${s.id}</strong></td>
+                        <td>${formatRegNo(s.regNo) || '—'}</td>
+                        <td>${s.fullName || '—'}</td>
+                        <td><span class="dept-badge dept-${badgeClass}">${dept}</span></td>
+                        <td>${s.batch || '—'}</td>
+                        <td>${s.cgpa ?? '—'}</td>
+                        <td>${s.attendance != null ? s.attendance + '%' : '—'}</td>
+                        <td>${s.accommodation || '—'}</td>
+                    </tr>
+                `;
+            }).join('');
+        };
+
+        window.loadAllStudents = async () => {
+            const tbody = document.getElementById('allStudentsBody');
+            if (!tbody) return;
+            tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:24px;">⏳ Loading records from Firestore…</td></tr>`;
+
+            try {
+                const snap = await getDocs(collection(db, 'students'));
+                if (snap.empty) {
+                    allStudentsCache = [];
+                    populateBatchFilter([]);
+                    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:24px;">No student records found in database.</td></tr>`;
+                    return;
+                }
+
+                const studentsList = [];
+                snap.forEach(docSnap => {
+                    studentsList.push({ id: docSnap.id, rollNo: docSnap.id, ...docSnap.data() });
+                });
+
+                // Sort ascending by 12-digit regNo
+                studentsList.sort((a, b) => {
+                    const regA = formatRegNo(a.regNo) || '';
+                    const regB = formatRegNo(b.regNo) || '';
+                    return regA.localeCompare(regB, undefined, { numeric: true });
+                });
+
+                allStudentsCache = studentsList;
+                window.allStudentsCache = allStudentsCache;
+
+                // Dynamically extract every unique batch from the dataset (resilient to even 1-student batches like 2014-2018)
+                const uniqueBatches = Array.from(new Set(
+                    allStudentsCache.map(s => s.batch ? String(s.batch).trim() : '').filter(Boolean)
+                )).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+                populateBatchFilter(uniqueBatches);
+                applyStudentFilters();
+
+                showToast(`✅ Loaded ${studentsList.length} student records. Click any row to view complete details.`, 'success');
+            } catch (err) {
+                console.error('[ViewAll]', err);
+                tbody.innerHTML = `<tr><td colspan="8" style="color:var(--danger);text-align:center;padding:20px;">${err.message}</td></tr>`;
+                showToast('❌ Failed: ' + err.message, 'error');
+            }
+        };
+
+        /* ═══════════════════════════════════════════════════════════
+         * §20. DANGER ZONE: Granular Marks Purge, Bulk Deletion & Single Delete
+         * ═══════════════════════════════════════════════════════════ */
+        window.onPurgeDeptChange = async (forceRefresh = false) => {
+            const phaseSelect = document.getElementById('purgePhaseSel');
+            const customInp = document.getElementById('purgeCustomPhaseInput');
+            let phaseKey = phaseSelect ? phaseSelect.value.trim().toLowerCase() : '';
+            if (phaseKey === 'custom') {
+                phaseKey = customInp ? customInp.value.trim().toLowerCase() : '';
+            }
+
+            const dept = (document.getElementById('purgeDeptSel')?.value || 'ALL').trim().toUpperCase();
+            const courseSel = document.getElementById('purgeCourseSel');
+            if (!courseSel) return;
+
+            function renderPurgeCourseOptions() {
+                // Strictly derive courses from live Firestore-backed records (never stale localStorage)
+                const courses = extractDepartmentCourses(allStudentsCache, dept, phaseKey, null);
+
+                const curVal = courseSel.value;
+                let html = '<option value="ALL">All Courses</option>';
+                courses.forEach(c => {
+                    html += `<option value="${c}">${c}</option>`;
+                });
+                courseSel.innerHTML = html;
+
+                if (courses.includes(curVal)) {
+                    courseSel.value = curVal;
+                } else {
+                    courseSel.value = 'ALL';
+                }
+
+                if (typeof window.updatePurgeSecurityHint === 'function') {
+                    window.updatePurgeSecurityHint();
+                }
+            }
+
+            // Immediately render from current Firestore cache
+            renderPurgeCourseOptions();
+
+            // Only query Firestore once authenticated; refresh on explicit forceRefresh or cold cache
+            if (auth.currentUser && (forceRefresh || !Array.isArray(allStudentsCache) || allStudentsCache.length === 0)) {
+                try {
+                    const snap = await getDocs(collection(db, 'students'));
+                    allStudentsCache = snap.docs.map(docSnap => ({ id: docSnap.id, rollNo: docSnap.id, ...docSnap.data() }));
+                    window.allStudentsCache = allStudentsCache;
+                    renderPurgeCourseOptions();
+                } catch (e) {
+                    console.warn('[Purge] Preload error:', e);
+                }
+            }
+        };
+
+        window.updatePurgeSecurityHint = () => {
+            const phaseSelect = document.getElementById('purgePhaseSel');
+            const customInp = document.getElementById('purgeCustomPhaseInput');
+            const deptSelect = document.getElementById('purgeDeptSel');
+            const courseSelect = document.getElementById('purgeCourseSel');
+            const hintEl = document.getElementById('purgeConfirmHint');
+            const inputEl = document.getElementById('purgeConfirmInput');
+
+            let phaseKey = phaseSelect ? phaseSelect.value.trim() : '';
+            if (phaseKey === 'custom') {
+                phaseKey = customInp ? customInp.value.trim() : '';
+            }
+
+            const dept = (deptSelect?.value || 'ALL').trim().toUpperCase();
+            const course = (courseSelect?.value || 'ALL').trim().toUpperCase();
+
+            let phrase = 'DELETE {PHASE}';
+            if (phaseKey) {
+                const pUpper = phaseKey.toUpperCase();
+                if (dept !== 'ALL' && course !== 'ALL') {
+                    phrase = `DELETE ${pUpper} [${dept}] [${course}]`;
+                } else if (dept !== 'ALL') {
+                    phrase = `DELETE ${pUpper} [${dept}]`;
+                } else if (course !== 'ALL') {
+                    phrase = `DELETE ${pUpper} [ALL] [${course}]`;
+                } else {
+                    phrase = `DELETE ${pUpper}`;
+                }
+            }
+
+            if (hintEl) hintEl.textContent = phrase;
+            if (inputEl) inputEl.placeholder = `Type ${phrase} exactly…`;
+        };
+
+        window.updatePurgeHint = window.updatePurgeSecurityHint;
+
+        function initPurgeListeners() {
+            const phaseSel = document.getElementById('purgePhaseSel');
+            const deptSel = document.getElementById('purgeDeptSel');
+            const courseSel = document.getElementById('purgeCourseSel');
+
+            if (phaseSel) {
+                phaseSel.addEventListener('change', () => {
+                    if (window.onPurgeDeptChange) window.onPurgeDeptChange();
+                    else if (window.updatePurgeSecurityHint) window.updatePurgeSecurityHint();
+                });
+            }
+            if (deptSel) {
+                deptSel.addEventListener('change', () => {
+                    if (window.onPurgeDeptChange) window.onPurgeDeptChange();
+                });
+            }
+            if (courseSel) {
+                courseSel.addEventListener('change', () => {
+                    if (window.updatePurgeSecurityHint) window.updatePurgeSecurityHint();
+                });
+            }
+
+            // Immediately populate course dropdown on page load
+            if (window.onPurgeDeptChange) window.onPurgeDeptChange();
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initPurgeListeners);
+        } else {
+            initPurgeListeners();
+        }
+
+        /* ─────────────────────────────────────────────────────────────
+         * FEATURE 2: Granular Purging in Global Marks Phase Purge
+         * ───────────────────────────────────────────────────────────── */
+        window.runGlobalPurge = async () => {
+            const phaseSelect = document.getElementById('purgePhaseSel');
+            const customInp = document.getElementById('purgeCustomPhaseInput');
+            const deptSelect = document.getElementById('purgeDeptSel');
+            const courseSelect = document.getElementById('purgeCourseSel');
+            const confirmInput = document.getElementById('purgeConfirmInput');
+
+            let phaseKey = phaseSelect ? phaseSelect.value.trim() : '';
+            if (phaseKey === 'custom') {
+                phaseKey = customInp ? customInp.value.trim().toLowerCase() : '';
+            }
+
+            const dept = (deptSelect?.value || 'ALL').trim().toUpperCase();
+            const courseRaw = (courseSelect?.value || 'ALL').trim();
+            const course = courseRaw.toUpperCase();
+            const confirmText = confirmInput ? confirmInput.value.trim() : '';
+
+            if (!phaseKey) {
+                showToast('Please select or enter an evaluation phase to purge.', 'error');
+                return;
+            }
+
+            let expectedConfirm = `DELETE ${phaseKey.toUpperCase()}`;
+            if (dept !== 'ALL' && course !== 'ALL') {
+                expectedConfirm = `DELETE ${phaseKey.toUpperCase()} [${dept}] [${course}]`;
+            } else if (dept !== 'ALL') {
+                expectedConfirm = `DELETE ${phaseKey.toUpperCase()} [${dept}]`;
+            } else if (course !== 'ALL') {
+                expectedConfirm = `DELETE ${phaseKey.toUpperCase()} [ALL] [${course}]`;
+            }
+
+            if (!confirmText || confirmText.toUpperCase() !== expectedConfirm.toUpperCase()) {
+                alert(`Security Verification Failed!\n\nYou must type "${expectedConfirm}" into the confirmation box.\n(You entered: "${confirmText}")`);
+                return;
+            }
+
+            const isConfirmed = confirm(
+                `⚠️ DANGER: ARE YOU ABSOLUTELY SURE?\n\n` +
+                `Target Phase: ${phaseKey.toUpperCase()}\n` +
+                `Department: ${dept}\n` +
+                `Course / Subject: ${course}\n\n` +
+                `This action will PERMANENTLY ERASE the specified marks from the database and cannot be undone!`
+            );
+            if (!isConfirmed) return;
+
+            try {
+                showToast('⏳ Executing Granular Purge…', 'info');
+                const studentsSnap = await getDocs(collection(db, 'students'));
+                if (studentsSnap.empty) {
+                    alert('No student records found in database.');
+                    return;
+                }
+
+                let targetDocs = studentsSnap.docs;
+                if (dept !== 'ALL') {
+                    const normTarget = normalizeDepartment(dept);
+                    targetDocs = targetDocs.filter(d => {
+                        const sData = d.data();
+                        const sDept = normalizeDepartment(sData.department || sData.dept || '');
+                        return sDept === normTarget;
+                    });
+                }
+
+                if (targetDocs.length === 0) {
+                    alert(`No student records found matching department "${dept}".`);
+                    return;
+                }
+
+                const updates = [];
+                const updatedRollNos = [];
+
+                for (const docSnap of targetDocs) {
+                    const data = docSnap.data();
+                    const phaseMarks = data.marks?.[phaseKey];
+                    if (!phaseMarks || typeof phaseMarks !== 'object') continue;
+
+                    const docRef = doc(db, 'students', docSnap.id);
+                    if (course === 'ALL') {
+                        // Purge entire phase map
+                        updates.push(updateDoc(docRef, {
+                            [`marks.${phaseKey}`]: deleteField()
+                        }));
+                        updatedRollNos.push(docSnap.id);
+                    } else {
+                        // Purge only exact subject within phase map (preserve original subject key casing)
+                        const matchedSubjectKey = Object.keys(phaseMarks).find(
+                            k => k === courseRaw || k.toUpperCase() === course
+                        );
+                        if (matchedSubjectKey !== undefined) {
+                            updates.push(updateDoc(docRef, {
+                                [`marks.${phaseKey}.${matchedSubjectKey}`]: deleteField()
+                            }));
+                            updatedRollNos.push({ id: docSnap.id, key: matchedSubjectKey });
+                        }
+                    }
+                }
+
+                if (updates.length === 0) {
+                    alert(`No matching mark entries found for Phase: ${phaseKey.toUpperCase()}, Dept: ${dept}, Course: ${course}.`);
+                    return;
+                }
+
+                await Promise.all(updates);
+
+                // LocalStorage synchronization
+                try {
+                    const rawLocal = localStorage.getItem('studentMarksDB');
+                    if (rawLocal) {
+                        const dbMap = JSON.parse(rawLocal);
+                        updatedRollNos.forEach(entry => {
+                            const rNo = typeof entry === 'string' ? entry : entry.id;
+                            const sKey = typeof entry === 'string' ? course : entry.key;
+                            if (dbMap[rNo] && dbMap[rNo][phaseKey]) {
+                                if (course === 'ALL') {
+                                    delete dbMap[rNo][phaseKey];
+                                } else {
+                                    delete dbMap[rNo][phaseKey][sKey];
+                                }
+                            }
+                        });
+                        localStorage.setItem('studentMarksDB', JSON.stringify(dbMap));
+                    }
+                } catch (e) { }
+
+                alert(`✅ Granular Purge Complete!\n\nPhase: ${phaseKey.toUpperCase()}\nDepartment: ${dept}\nCourse: ${course}\nRecords Affected: ${updates.length}`);
+
+                if (confirmInput) confirmInput.value = '';
+                if (phaseSelect) phaseSelect.value = '';
+                window.updatePurgeSecurityHint();
+                if (typeof window.onPurgeDeptChange === 'function') await window.onPurgeDeptChange(true);
+                if (typeof refreshAdminUI === 'function') refreshAdminUI('purge');
+
+            } catch (err) {
+                console.error('[Granular Purge Error]', err);
+                alert(`❌ Failed to execute Granular Marks Phase Purge: ${err.message}`);
+            }
+        };
+
+        /* ─────────────────────────────────────────────────────────────
+         * FEATURE 1: Bulk Student Deletion via File Upload (Danger Zone)
+         * ───────────────────────────────────────────────────────────── */
+        window.runBulkStudentDeletion = async () => {
+            const file = bulkDeleteFile || currentFiles['bulkDelete'];
+            if (!file) {
+                showToast('No file selected for bulk deletion.', 'error');
+                return;
+            }
+
+            const confirmInput = document.getElementById('bulkDeleteConfirmInput');
+            const confirmText = confirmInput ? confirmInput.value.trim().toUpperCase() : '';
+            if (confirmText !== 'DELETE BULK STUDENTS') {
+                alert('Security Verification Failed!\n\nYou must type "DELETE BULK STUDENTS" exactly into the confirmation box.');
+                return;
+            }
+
+            const isStrict = document.getElementById('bulkDeleteStrictTx')?.checked;
+            const resultContainer = document.getElementById('bulkDeleteResult');
+
+            const isConfirmed = confirm(
+                `⚠️ DANGER: ARE YOU ABSOLUTELY SURE?\n\n` +
+                `You are about to execute BULK STUDENT DELETION from file: "${file.name}".\n` +
+                (isStrict ? `Strict Transaction Mode: ACTIVE (Will abort on ANY error)\n\n` : `Fault-Tolerant Mode: ACTIVE (Will delete valid records and report errors)\n\n`) +
+                `This action permanently removes student records from Firestore and CANNOT be undone!`
+            );
+            if (!isConfirmed) return;
+
+            const btn = document.getElementById('bulkDeleteBtn');
+            btn.textContent = '⏳ Processing Bulk Deletions…';
+            btn.disabled = true;
+
+            try {
+                const data = await file.arrayBuffer();
+                const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+                const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                const rawJson = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+
+                if (!rawJson || rawJson.length < 2) {
+                    throw new Error('The uploaded file is empty or missing data rows.');
+                }
+
+                const headers = rawJson[0].map(h => String(h).trim().toLowerCase().replace(/[^a-z0-9]/g, ''));
+                const rollIdx = headers.findIndex(h => ['rollno', 'roll_no', 'roll', 'regno', 'reg_no', 'id'].includes(h));
+                const dobIdx = headers.findIndex(h => ['dob', 'dateofbirth', 'date_of_birth', 'birthdate', 'birth_date'].includes(h));
+
+                const requireDob = document.getElementById('bulkDeleteRequireDob')?.checked ?? true;
+
+                if (rollIdx === -1) {
+                    throw new Error("File must contain a 'rollNo' or 'regNo' header column.");
+                }
+
+                if (requireDob && dobIdx === -1) {
+                    throw new Error("File must contain a 'dob' header column when 'Validate Date of Birth' is enabled. (Uncheck 'Validate Date of Birth' to delete by Roll No only).");
+                }
+
+                // Build RegNo -> RollNo index for resilient student resolution
+                const regNoMap = await buildRegNoMap();
+
+                const validDeletions = [];
+                const errors = [];
+                let totalRows = 0;
+
+                for (let i = 1; i < rawJson.length; i++) {
+                    const row = rawJson[i];
+                    if (!row || row.every(cell => String(cell).trim() === '')) continue;
+                    totalRows++;
+
+                    const rawRoll = String(row[rollIdx] || '').trim();
+                    const rawDob = (dobIdx !== -1) ? row[dobIdx] : '';
+
+                    if (!rawRoll) {
+                        errors.push({ row: i + 1, rollNo: 'N/A', reason: 'Missing rollNo/regNo in file row' });
+                        continue;
+                    }
+                    if (requireDob && (rawDob === undefined || rawDob === null || String(rawDob).trim() === '')) {
+                        errors.push({ row: i + 1, rollNo: rawRoll, reason: 'Missing DOB in file row (required when Validate Date of Birth is checked)' });
+                        continue;
+                    }
+
+                    const rawUpper = rawRoll.toUpperCase().replace(/[\u00A0\s]+/g, '');
+                    const fmtVal = formatRegNo(rawRoll);
+                    const resolvedRoll = regNoMap[rawRoll] || regNoMap[rawUpper] || regNoMap[fmtVal] || rawUpper;
+                    const normFileDob = normalizeDate(rawDob);
+
+                    try {
+                        let studentDocRef = doc(db, 'students', resolvedRoll);
+                        let snap = await getDoc(studentDocRef);
+
+                        // Fallback 1: Try raw uppercase
+                        if (!snap.exists() && rawUpper !== resolvedRoll) {
+                            studentDocRef = doc(db, 'students', rawUpper);
+                            snap = await getDoc(studentDocRef);
+                        }
+
+                        // Fallback 2: Query Firestore collection by rollNo field
+                        if (!snap.exists()) {
+                            const qRoll = query(collection(db, 'students'), where('rollNo', '==', resolvedRoll));
+                            const snapRoll = await getDocs(qRoll);
+                            if (!snapRoll.empty) {
+                                snap = snapRoll.docs[0];
+                                studentDocRef = doc(db, 'students', snap.id);
+                            }
+                        }
+
+                        // Fallback 3: Query Firestore collection by regNo field
+                        if (!snap.exists()) {
+                            const qReg = query(collection(db, 'students'), where('regNo', '==', resolvedRoll));
+                            const snapReg = await getDocs(qReg);
+                            if (!snapReg.empty) {
+                                snap = snapReg.docs[0];
+                                studentDocRef = doc(db, 'students', snap.id);
+                            }
+                        }
+
+                        if (!snap.exists()) {
+                            errors.push({
+                                row: i + 1,
+                                rollNo: resolvedRoll,
+                                reason: `Record "${resolvedRoll}" not found in database (may have already been deleted)`
+                            });
+                            continue;
+                        }
+
+                        if (requireDob) {
+                            const actualDob = snap.data().dob;
+                            const isMatch = areDatesMatching(rawDob, actualDob);
+
+                            if (!isMatch) {
+                                const cleanProvidedDob = (rawDob instanceof Date)
+                                    ? `${rawDob.getFullYear()}-${String(rawDob.getMonth() + 1).padStart(2, '0')}-${String(rawDob.getDate()).padStart(2, '0')}`
+                                    : String(rawDob || '').trim();
+                                const normActualDob = normalizeDate(actualDob);
+                                errors.push({
+                                    row: i + 1,
+                                    rollNo: resolvedRoll,
+                                    reason: `DOB mismatch (Provided: "${cleanProvidedDob}" [${normFileDob}], DB: "${actualDob || 'empty'}" [${normActualDob}])`
+                                });
+                                continue;
+                            }
+                        }
+
+                        validDeletions.push({ rollNo: snap.id, ref: studentDocRef });
+
+                    } catch (fetchErr) {
+                        errors.push({ row: i + 1, rollNo: resolvedRoll, reason: `Lookup failed: ${fetchErr.message}` });
+                    }
+                }
+
+                // Strict Transaction Abort Check
+                if (isStrict && errors.length > 0) {
+                    if (resultContainer) {
+                        resultContainer.style.display = 'block';
+                        resultContainer.innerHTML = `
+                            <div style="background:rgba(255,69,58,0.1);border:1px solid var(--danger);border-radius:var(--radius-md);padding:14px;margin-bottom:12px;">
+                                <div style="color:var(--danger);font-weight:700;font-size:14px;margin-bottom:6px;">
+                                    ⛔ STRICT TRANSACTION ABORTED
+                                </div>
+                                <div style="font-size:12px;color:var(--text-secondary);">
+                                    Strict Mode is active. Found <strong>${errors.length} error(s)</strong> out of ${totalRows} row(s). <strong>Zero records were deleted.</strong>
+                                </div>
+                            </div>
+                            <div style="max-height:220px;overflow-y:auto;background:rgba(0,0,0,0.3);border-radius:var(--radius-sm);padding:8px;font-size:12px;">
+                                ${errors.map(e => `<div style="color:var(--danger);padding:3px 0;">• Row ${e.row} [${e.rollNo}]: ${e.reason}</div>`).join('')}
+                            </div>
+                        `;
+                    }
+                    showToast(`⛔ Strict Transaction Aborted: ${errors.length} validation failure(s).`, 'error');
+                    return;
+                }
+
+                // Execute Batched Deletions in chunks of <= 400
+                let deletedCount = 0;
+                if (validDeletions.length > 0) {
+                    const chunkSize = 400;
+                    for (let c = 0; c < validDeletions.length; c += chunkSize) {
+                        const chunk = validDeletions.slice(c, c + chunkSize);
+                        const batch = writeBatch(db);
+                        chunk.forEach(item => batch.delete(item.ref));
+                        await batch.commit();
+                        deletedCount += chunk.length;
+                    }
+
+                    // Synchronize local cache & studentMarksDB
+                    try {
+                        const raw = localStorage.getItem('studentMarksDB');
+                        if (raw) {
+                            const dbMap = JSON.parse(raw);
+                            validDeletions.forEach(item => { delete dbMap[item.rollNo]; });
+                            localStorage.setItem('studentMarksDB', JSON.stringify(dbMap));
+                        }
+                    } catch (e) { }
+
+                    if (Array.isArray(allStudentsCache)) {
+                        const deletedSet = new Set(validDeletions.map(v => v.rollNo));
+                        allStudentsCache = allStudentsCache.filter(s => !deletedSet.has(s.rollNo || s.id));
+                        window.allStudentsCache = allStudentsCache;
+                        if (typeof window.onPurgeDeptChange === 'function') window.onPurgeDeptChange();
+                    }
+                }
+
+                // Render Post-Process Detailed Report
+                if (resultContainer) {
+                    resultContainer.style.display = 'block';
+                    resultContainer.innerHTML = `
+                        <div style="background:rgba(255,255,255,0.03);border:1px solid var(--glass-border);border-radius:var(--radius-md);padding:14px;margin-bottom:12px;">
+                            <div style="font-weight:700;font-size:14px;margin-bottom:8px;color:${errors.length > 0 ? 'var(--warning)' : 'var(--success)'};">
+                                ${errors.length > 0 ? '⚠️ Bulk Deletion Completed with Warnings' : '✅ Bulk Deletion Successful'}
+                            </div>
+                            <div style="display:flex;gap:12px;font-size:12px;flex-wrap:wrap;">
+                                <span style="background:rgba(48,209,88,0.15);color:var(--success);padding:4px 8px;border-radius:4px;">
+                                    Deleted: <strong>${deletedCount}</strong>
+                                </span>
+                                <span style="background:rgba(255,69,58,0.15);color:var(--danger);padding:4px 8px;border-radius:4px;">
+                                    Errors/Skipped: <strong>${errors.length}</strong>
+                                </span>
+                                <span style="background:rgba(255,255,255,0.08);color:var(--text-secondary);padding:4px 8px;border-radius:4px;">
+                                    Total Evaluated: <strong>${totalRows}</strong>
+                                </span>
+                            </div>
+                        </div>
+                        ${errors.length > 0 ? `
+                            <div style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:6px;">Validation Failures:</div>
+                            <div style="max-height:200px;overflow-y:auto;background:rgba(0,0,0,0.3);border-radius:var(--radius-sm);padding:8px;font-size:12px;">
+                                ${errors.map(e => `<div style="color:var(--danger);padding:3px 0;">• Row ${e.row} [${e.rollNo}]: ${e.reason}</div>`).join('')}
+                            </div>
+                        ` : ''}
+                    `;
+                }
+
+                showToast(
+                    `✅ Bulk deletion complete: ${deletedCount} student(s) permanently deleted.`,
+                    errors.length > 0 ? 'warning' : 'success'
+                );
+                refreshAdminUI('delete');
+
+            } catch (err) {
+                console.error('[Bulk Deletion Error]', err);
+                showToast(`❌ Bulk Deletion failed: ${err.message}`, 'error');
+                if (resultContainer) {
+                    resultContainer.style.display = 'block';
+                    resultContainer.innerHTML = `<div style="color:var(--danger);padding:10px;">❌ Error: ${err.message}</div>`;
+                }
+            } finally {
+                btn.textContent = '🗑 Execute Bulk Deletion';
+                btn.disabled = false;
+            }
+        };
+
+        window.dangerDeleteStudent = async () => {
+            const rollNo = document.getElementById('dz_rollNo').value.trim().toUpperCase();
+            const dob = document.getElementById('dz_dob').value;
+
+            if (!rollNo || !dob) { showToast('Both Roll No and DOB are required.', 'error'); return; }
+
+            try {
+                const ref = doc(db, 'students', rollNo);
+                const snap = await getDoc(ref);
+
+                if (!snap.exists()) { showToast(`❌ Roll No "${rollNo}" not found.`, 'error'); return; }
+                if (!areDatesMatching(dob, snap.data().dob)) { showToast('❌ DOB verification failed.', 'error'); return; }
+
+                await deleteDoc(ref);
+                if (Array.isArray(allStudentsCache)) {
+                    allStudentsCache = allStudentsCache.filter(s => (s.rollNo || s.id) !== rollNo);
+                    window.allStudentsCache = allStudentsCache;
+                    if (typeof window.onPurgeDeptChange === 'function') window.onPurgeDeptChange();
+                }
+                showToast(`✅ Student "${rollNo}" permanently deleted.`, 'success');
+                refreshAdminUI('delete');
+            } catch (err) {
+                console.error('[Danger Delete]', err);
+                showToast('❌ Delete failed: ' + err.message, 'error');
+            }
+        };
+
+
+
+        /* ═══════════════════════════════════════════════════════════
+         * §21. DATA QUALITY & MISSING ATTRIBUTE AUDIT NOTIFICATION ENGINE
+         *
+         * Scans student payloads for missing non-critical attributes (e.g. Phone Number,
+         * Address, Parent Name, Photo URL, DOB).
+         *
+         * Records are STILL written into Firestore without blocking ingestion.
+         * Persistent notification alerts are displayed in the Admin Command Center
+         * UNTIL the administrator explicitly reviews and accepts/dismisses them.
+         * ═══════════════════════════════════════════════════════════ */
+
+        const AUDIT_STORAGE_KEY = 'portal_missing_attr_audit_alerts';
+
+        const ATTR_LABELS = {
+            phoneNumber: 'Student Phone',
+            parentNumber: 'Parent Phone',
+            address: 'Address',
+            photoUrl: 'Photo URL',
+            parentName: 'Parent Name',
+            cgpa: 'CGPA',
+            attendance: 'Attendance',
+            accommodation: 'Accommodation',
+            dob: 'Date of Birth',
+            regNo: 'Register Number',
+            fullName: 'Full Name',
+            batch: 'Batch Year'
+        };
+
+        function getAuditAlerts() {
+            try {
+                const raw = localStorage.getItem(AUDIT_STORAGE_KEY);
+                return raw ? JSON.parse(raw) : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function saveAuditAlerts(alerts) {
+            try {
+                localStorage.setItem(AUDIT_STORAGE_KEY, JSON.stringify(alerts));
+            } catch (e) { }
+        }
+
+        function scanMissingAttributes(payload) {
+            const missing = [];
+            const checkKeys = ['phoneNumber', 'parentNumber', 'address', 'photoUrl', 'parentName', 'dob', 'regNo', 'batch'];
+
+            for (const key of checkKeys) {
+                const val = payload[key];
+                if (val === undefined || val === null || String(val).trim() === '') {
+                    missing.push(ATTR_LABELS[key] || key);
+                }
+            }
+            return missing;
+        }
+
+        function registerAuditAlert(payload, rollNo) {
+            const missingFields = scanMissingAttributes(payload);
+            if (missingFields.length === 0) return;
+
+            let alerts = getAuditAlerts();
+            // Overwrite previous alert item for same student if re-imported
+            alerts = alerts.filter(a => a.rollNo !== rollNo);
+
+            alerts.unshift({
+                id: `audit-${rollNo}-${Date.now()}`,
+                rollNo: rollNo,
+                regNo: payload.regNo || '—',
+                fullName: payload.fullName || 'Unknown Student',
+                missingFields: missingFields,
+                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            });
+
+            saveAuditAlerts(alerts);
+            renderAuditAlerts();
+        }
+
+        function renderAuditAlerts() {
+            const container = document.getElementById('auditAlertContainer');
+            const listEl = document.getElementById('auditAlertList');
+            const badgeEl = document.getElementById('auditBadgeCount');
+
+            if (!container || !listEl) return;
+
+            const alerts = getAuditAlerts();
+
+            if (alerts.length === 0) {
+                container.style.display = 'none';
+                return;
+            }
+
+            container.style.display = 'block';
+            badgeEl.textContent = `${alerts.length} Alert${alerts.length > 1 ? 's' : ''}`;
+
+            listEl.innerHTML = alerts.map(a => `
+            <div class="audit-item" id="${a.id}">
+                <div class="audit-item-info">
+                    <span class="audit-student-name">📌 ${a.rollNo} — ${a.fullName}</span>
+                    <span class="audit-missing-text">
+                        Missing attribute(s): <span class="audit-missing-tag">${a.missingFields.join(', ')}</span>
+                    </span>
+                </div>
+                <button class="btn-ack-single" onclick="dismissSingleAuditAlert('${a.rollNo}')">
+                    ✓ Accept &amp; Dismiss
+                </button>
+            </div>
+        `).join('');
+        }
+
+        window.dismissSingleAuditAlert = (rollNo) => {
+            let alerts = getAuditAlerts();
+            alerts = alerts.filter(a => a.rollNo !== rollNo);
+            saveAuditAlerts(alerts);
+            renderAuditAlerts();
+            showToast(`Accepted missing attribute alert for ${rollNo}`, 'info');
+        };
+
+        window.dismissAllAuditAlerts = () => {
+            saveAuditAlerts([]);
+            renderAuditAlerts();
+            showToast('✅ All data quality audit alerts accepted and dismissed.', 'success');
+        };
+
+        // Auto-render existing unacknowledged audit alerts on load
+        renderAuditAlerts();
 
     </script>
 </body>
+
 </html>
