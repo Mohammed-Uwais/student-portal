@@ -101,17 +101,17 @@
 
 
                 <div class="inner-tabs">
-                    <button class="inner-tab-btn active" onclick="switchInnerTab(this,'students','csv-overwrite')">⬆ CSV
-                        Full Import</button>
-                    <button class="inner-tab-btn" onclick="switchInnerTab(this,'students','csv-merge')">🔀 CSV Partial
-                        Merge</button>
+                    <button class="inner-tab-btn active" onclick="switchInnerTab(this,'students','csv-overwrite')">⬆
+                        Full Import (CSV/Excel)</button>
+                    <button class="inner-tab-btn" onclick="switchInnerTab(this,'students','csv-merge')">🔀 Partial
+                        Merge (CSV/Excel)</button>
                     <button class="inner-tab-btn" onclick="switchInnerTab(this,'students','manual')">✏ Manual
                         CRUD</button>
                     <button class="inner-tab-btn" onclick="switchInnerTab(this,'students','read-all')">📋 View
                         All</button>
                 </div>
 
-                <!-- ─ CSV Full Overwrite ─────────────────────────── -->
+                <!-- ─ CSV / Excel Full Overwrite ─────────────────── -->
                 <div id="students-csv-overwrite" class="inner-tab-content active">
                     <div class="admin-card">
                         <div class="admin-card-title">⬆ Full Overwrite Import</div>
@@ -120,15 +120,15 @@
                             <code>Required columns: accommodation, address, attendance, batch, cgpa, dob, fullName, parentName, parentNumber, phoneNumber, photoUrl, regNo, rollNo</code>
                         </div>
                         <div class="csv-drop-zone" id="overwriteDropZone">
-                            <input type="file" accept=".csv" id="overwriteFileInput"
+                            <input type="file" accept=".csv,.xlsx,.xls" id="overwriteFileInput"
                                 onchange="handleFileSelect('overwrite',this)">
                             <div class="csv-drop-icon">📂</div>
-                            <div class="csv-drop-label">Drop CSV here or click to browse</div>
-                            <div class="csv-drop-hint">.csv files only</div>
+                            <div class="csv-drop-label">Drop CSV or Excel (.xlsx, .xls) file here or click to browse</div>
+                            <div class="csv-drop-hint">.csv, .xlsx, .xls files supported</div>
                             <div class="csv-file-name" id="overwriteFileName"></div>
                         </div>
                         <button class="btn btn-sm" id="overwriteImportBtn" onclick="runFullOverwriteImport()" disabled>
-                            🔍 Review & Audit CSV Import
+                            🔍 Review &amp; Audit Import
                         </button>
 
                         <!-- ─ Pre-Ingestion Audit & Review Panel ───────────────── -->
@@ -160,7 +160,7 @@
                     </div>
                 </div>
 
-                <!-- ─ CSV Partial Merge ──────────────────────────── -->
+                <!-- ─ CSV / Excel Partial Merge ──────────────────── -->
                 <div id="students-csv-merge" class="inner-tab-content">
                     <div class="admin-card">
                         <div class="admin-card-title">🔀 Partial Merge Import</div>
@@ -169,11 +169,11 @@
                             <code>Required: regNo — Optional patches: fullName, cgpa, attendance, accommodation, address, parentName, parentNumber, phoneNumber, photoUrl, dob</code>
                         </div>
                         <div class="csv-drop-zone" id="mergeDropZone">
-                            <input type="file" accept=".csv" id="mergeFileInput"
+                            <input type="file" accept=".csv,.xlsx,.xls" id="mergeFileInput"
                                 onchange="handleFileSelect('merge',this)">
                             <div class="csv-drop-icon">📂</div>
-                            <div class="csv-drop-label">Drop CSV here or click to browse</div>
-                            <div class="csv-drop-hint">.csv files only</div>
+                            <div class="csv-drop-label">Drop CSV or Excel (.xlsx, .xls) file here or click to browse</div>
+                            <div class="csv-drop-hint">.csv, .xlsx, .xls files supported</div>
                             <div class="csv-file-name" id="mergeFileName"></div>
                         </div>
                         <button class="btn btn-sm" id="mergeImportBtn" onclick="runMergeImport()" disabled>
@@ -762,25 +762,55 @@
 
         /**
          * Universal file parser for CSV, .xlsx, and .xls files.
-         * Returns an array of JSON row objects.
+         * Returns { headers[], rows[] } with blank rows skipped.
          */
         async function parseSheetFile(file) {
-            if (!file) return [];
+            if (!file) return { headers: [], rows: [] };
             const fileName = file.name.toLowerCase();
 
             if (fileName.endsWith('.csv')) {
                 const text = await readFileAsText(file);
                 const { headers, rows } = parseCSV(text);
-                return rows;
-            } else {
+                const nonEmptyRows = rows.filter(r =>
+                    Object.values(r).some(v => String(v ?? '').trim() !== '')
+                );
+                return { headers, rows: nonEmptyRows };
+            }
+
+            if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
                 if (typeof XLSX === 'undefined') throw new Error('SheetJS library (XLSX) is not loaded.');
                 const data = await file.arrayBuffer();
                 const workbook = XLSX.read(data, { type: 'array' });
                 const firstSheetName = workbook.SheetNames[0];
                 const worksheet = workbook.Sheets[firstSheetName];
-                const rawJson = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
-                return rawJson;
+                const matrix = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: true });
+                if (!matrix || matrix.length < 2) return { headers: [], rows: [] };
+
+                const headers = matrix[0].map(h => String(h ?? '').replace(/^\uFEFF/, '').trim());
+                const rows = [];
+                for (let i = 1; i < matrix.length; i++) {
+                    const rowArr = matrix[i];
+                    if (!rowArr || rowArr.every(cell => String(cell ?? '').trim() === '')) continue;
+                    const row = {};
+                    headers.forEach((h, idx) => {
+                        if (!h) return;
+                        const cell = rowArr[idx];
+                        row[h] = (cell === undefined || cell === null)
+                            ? ''
+                            : (typeof cell === 'string' ? cell.trim() : cell);
+                    });
+                    rows.push(row);
+                }
+                return { headers, rows };
             }
+
+            throw new Error('Unsupported file format. Please upload a .csv, .xlsx, or .xls file.');
+        }
+
+        /** Finds the first header matching any normalized candidate name (case/punctuation-insensitive). */
+        function findHeaderKey(headers, candidates) {
+            const set = new Set(candidates.map(c => c.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()));
+            return headers.find(h => set.has(String(h).replace(/[^a-zA-Z0-9]/g, '').toLowerCase())) || null;
         }
 
         /* ═══════════════════════════════════════════════════════════
@@ -1238,27 +1268,32 @@
             if (!overwriteFile) { showToast('No file selected.', 'error'); return; }
 
             const btn = document.getElementById('overwriteImportBtn');
-            btn.textContent = '⏳ Auditing CSV…';
+            btn.textContent = '⏳ Auditing File…';
             btn.disabled = true;
 
             try {
-                const text = await readFileAsText(overwriteFile);
-                const { headers, rows } = parseCSV(text);
+                const { headers, rows } = await parseSheetFile(overwriteFile);
+                const regNoKey = findHeaderKey(headers, ['regNo', 'registerNo']);
 
-                if (!headers.includes('regNo')) {
-                    showToast('❌ CSV missing required column: regNo', 'error');
+                if (!regNoKey) {
+                    showToast('❌ File missing required column: regNo', 'error');
                     return;
                 }
 
                 showToast(`📂 Parsing ${rows.length} rows… building RegNo index.`, 'info');
                 const regNoMap = await buildRegNoMap();
 
+                const getCol = (row, candidates) => {
+                    const k = findHeaderKey(headers, candidates);
+                    return k ? row[k] : '';
+                };
+
                 fullImportStaging = [];
 
                 for (const [i, row] of rows.entries()) {
-                    const csvRegNo = formatRegNo(row['regNo']);
-                    const csvRollNo = String(row['rollNo'] || '').trim().toUpperCase();
-                    const studentName = row['fullName'] || 'Unknown Student';
+                    const csvRegNo = formatRegNo(row[regNoKey]);
+                    const csvRollNo = String(getCol(row, ['rollNo']) || '').trim().toUpperCase();
+                    const studentName = String(getCol(row, ['fullName', 'name', 'studentName']) || '').trim() || 'Unknown Student';
 
                     const docId = regNoMap[csvRegNo] || csvRollNo;
 
@@ -1283,20 +1318,21 @@
                         continue;
                     }
 
-                    const batchVal = row['batch'] || row['batchInfo'] || row['batch_info'] || row['batchYear'] || row['batch_year'] || '';
+                    const batchVal = String(getCol(row, ['batch', 'batchInfo', 'batchYear']) || '').trim();
+                    const rawDob = getCol(row, ['dob', 'dateOfBirth']);
                     const payload = {
                         regNo: csvRegNo,
-                        fullName: row['fullName'] || '',
+                        fullName: String(getCol(row, ['fullName', 'name', 'studentName']) || '').trim(),
                         batch: batchVal,
-                        dob: row['dob'] ? normalizeDate(row['dob']) : '',
-                        cgpa: parseFloat(row['cgpa']) || 0,
-                        attendance: parseFloat(row['attendance']) || 0,
-                        accommodation: row['accommodation'] || '',
-                        address: row['address'] || '',
-                        parentName: row['parentName'] || '',
-                        parentNumber: row['parentNumber'] || '',
-                        phoneNumber: row['phoneNumber'] || '',
-                        photoUrl: row['photoUrl'] || '',
+                        dob: (rawDob !== '' && rawDob !== undefined && rawDob !== null) ? normalizeDate(rawDob) : '',
+                        cgpa: parseFloat(getCol(row, ['cgpa'])) || 0,
+                        attendance: parseFloat(getCol(row, ['attendance'])) || 0,
+                        accommodation: String(getCol(row, ['accommodation']) || '').trim(),
+                        address: String(getCol(row, ['address']) || '').trim(),
+                        parentName: String(getCol(row, ['parentName']) || '').trim(),
+                        parentNumber: String(getCol(row, ['parentNumber']) ?? '').trim(),
+                        phoneNumber: String(getCol(row, ['phoneNumber']) ?? '').trim(),
+                        photoUrl: String(getCol(row, ['photoUrl']) || '').trim(),
                     };
 
                     // Ingest any arbitrary dynamic custom profile columns
@@ -1341,6 +1377,7 @@
 
                 renderFullImportReview();
                 const reviewContainer = document.getElementById('overwriteReviewContainer');
+                reviewContainer.style.display = '';
                 reviewContainer.classList.add('visible');
                 reviewContainer.scrollIntoView({ behavior: 'smooth' });
                 showToast(`Audit complete: ${rows.length} rows scanned. Review and click Confirm Import.`, 'info');
@@ -1349,7 +1386,7 @@
                 console.error('[Full Import Review] Critical:', err);
                 showToast('❌ Audit failed: ' + err.message, 'error');
             } finally {
-                btn.textContent = '🔍 Review & Audit CSV Import';
+                btn.textContent = '🔍 Review & Audit Import';
                 btn.disabled = false;
             }
         };
@@ -1518,25 +1555,29 @@
             btn.disabled = true;
 
             try {
-                const text = await readFileAsText(mergeFile);
-                const { headers, rows } = parseCSV(text);
+                const { headers, rows } = await parseSheetFile(mergeFile);
+                const regNoKey = findHeaderKey(headers, ['regNo', 'registerNo']);
 
-                if (!headers.includes('regNo')) {
-                    showToast('❌ CSV must contain a "regNo" column to identify records.', 'error');
+                if (!regNoKey) {
+                    showToast('❌ File must contain a "regNo" column to identify records.', 'error');
                     return;
                 }
+
+                const nameKey = findHeaderKey(headers, ['fullName', 'name', 'studentName']);
 
                 showToast(`🔀 Parsing ${rows.length} rows… building RegNo index.`, 'info');
                 const regNoMap = await buildRegNoMap();
 
                 const NUMERIC = new Set(['cgpa', 'attendance']);
+                const PHONE_KEYS = new Set(['phonenumber', 'parentnumber']);
+                const DOB_KEYS = new Set(['dob', 'dateofbirth']);
                 const stats = { ok: 0, skipped: 0, errors: 0, total: rows.length };
                 const rejectedList = [];
                 const promises = [];
 
                 for (const [i, row] of rows.entries()) {
-                    const csvRegNo = formatRegNo(row['regNo']);
-                    const studentName = row['fullName'] || 'Student';
+                    const csvRegNo = formatRegNo(row[regNoKey]);
+                    const studentName = (nameKey && row[nameKey]) ? String(row[nameKey]).trim() : 'Student';
 
                     if (!csvRegNo) {
                         console.warn(`[Merge Import] Row ${i + 2}: REJECTED — Missing mandatory Register Number (regNo).`);
@@ -1576,10 +1617,17 @@
                     for (const col in row) {
                         const normCol = col.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
                         if (!EXCLUDE_MERGE_KEYS.has(normCol)) {
-                            const val = String(row[col] ?? '').trim();
+                            const rawVal = row[col];
+                            const val = String(rawVal ?? '').trim();
                             if (val !== '') {
-                                const num = parseFloat(val);
-                                patch[col] = (NUMERIC.has(col) || (!isNaN(num) && /^-?\d+(\.\d+)?$/.test(val))) ? num : val;
+                                if (DOB_KEYS.has(normCol)) {
+                                    patch[col] = normalizeDate(rawVal);
+                                } else if (PHONE_KEYS.has(normCol)) {
+                                    patch[col] = val;
+                                } else {
+                                    const num = parseFloat(val);
+                                    patch[col] = (NUMERIC.has(normCol) || (!isNaN(num) && /^-?\d+(\.\d+)?$/.test(val))) ? num : val;
+                                }
                             }
                         }
                     }
@@ -2172,7 +2220,8 @@
                 // Clear and hide Pre-Ingestion Audit panel
                 const reviewContainer = document.getElementById('overwriteReviewContainer');
                 if (reviewContainer) {
-                    reviewContainer.style.display = 'none';
+                    reviewContainer.classList.remove('visible');
+                    reviewContainer.style.display = '';
                     const reviewList = document.getElementById('reviewList');
                     if (reviewList) reviewList.innerHTML = '';
                     const reviewFooter = document.getElementById('reviewFooterCount');
@@ -2192,9 +2241,9 @@
                         dz.classList.remove('has-file');
                         const label = dz.querySelector('.csv-drop-label');
                         if (label) {
-                            if (id === 'bulkDeleteDropZone') label.textContent = 'Drop CSV or Excel (.xlsx, .xls) file here to bulk delete';
+                            if (id === 'bulkDeleteDropZone') label.textContent = 'Drop CSV or Excel (.xlsx, .xls) file here or click to browse';
                             else if (id === 'marksDropZone') label.textContent = 'Drop Excel (.xlsx, .xls) or CSV file here or click to browse';
-                            else label.textContent = 'Drop CSV file here or click to browse';
+                            else label.textContent = 'Drop CSV or Excel (.xlsx, .xls) file here or click to browse';
                         }
                     }
                 });
